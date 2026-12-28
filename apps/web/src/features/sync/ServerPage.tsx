@@ -4,6 +4,7 @@ import { useSyncStatus } from '../../api/queries';
 import { useI18n } from '../../i18n/context';
 import { isNativeApp } from '../readOnly';
 import { defaultHubUrl, ServerForm } from './ServerForm';
+import { ExportPanel } from './ExportPanel';
 import { SyncPanel } from './SyncDialog';
 import { describeSync } from './stateLabel';
 import type { SyncAction } from './syncStore';
@@ -76,6 +77,8 @@ export function ServerPage() {
               />
             </section>
           )}
+          {/* Only the app's native HTTP can reach a second hub (no CORS on hubs). */}
+          {pullOnly && <ExportPanel />}
         </>
       )}
     </div>

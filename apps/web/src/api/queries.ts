@@ -9,6 +9,7 @@ import type {
   NodePositionsInput,
   ReviewAnswerInput,
   SyncConnectInput,
+  SyncExportInput,
   TaggableKind,
   UpdateEdgeInput,
   UpdateNodeInput,
@@ -132,6 +133,21 @@ export function useSyncDisconnect() {
     mutationKey: keys.sync,
     meta: NOT_AN_EDIT,
     mutationFn: api.sync.disconnect,
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.sync }),
+  });
+}
+
+/** Sends this device's copy to another hub (moving to a new server). */
+export function useSyncExport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: keys.sync,
+    meta: NOT_AN_EDIT,
+    mutationFn: async (input: SyncExportInput) => {
+      await settleSaves(qc);
+      return api.sync.exportTo(input);
+    },
+    // Sent to the linked hub while it was empty: the status changes.
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.sync }),
   });
 }

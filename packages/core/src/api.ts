@@ -48,6 +48,8 @@ export const API_ERROR_REASONS = [
   'HUB_EMPTY',
   /** That version isn't in the hub's history any more (dropped as an old one). */
   'HUB_VERSION_GONE',
+  'EXPORT_EMPTY',
+  'EXPORT_SAME_HUB',
   /** The hub refused this address in the Host header (its KM_ALLOWED_HOSTS). */
   'HUB_HOST_REFUSED',
   /** The request reached the hub through Tailscale Funnel, which it refuses: turn Tailscale on. */

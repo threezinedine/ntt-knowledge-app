@@ -309,12 +309,16 @@ from the hub, so EXP counts the same everywhere. Setting up the hub:
   hub, so you can read notes and follow links without a network or the PC. It opens on
   the **Server** tab until it is connected; pull again there (or from the title bar) for
   a newer version. The title bar says when the hub has one, and when the phone is
-  offline. Nothing can be created, changed or deleted on the phone, and it never pushes.
-  A tap on a dot opens the note; its links are big rows showing the direction and the
-  relation, a _Linked: N_ button under the title jumps to them, and _Back_ returns to
-  where you were. Editing tools such as 5 Whys and Link
-  check are left out to keep it simple. You can import a graph settings file on the
-  settings tab.
+  offline. Nothing can be created, changed or deleted on the phone, and it never pushes
+  to the hub it is connected to.
+- **Moving to another server**: on the app's Server tab, _Send to another server_ sends
+  the phone's copy to a new hub, even when the old one is gone. It asks first if that hub
+  already has data. Only the copy goes, not the version history, and the phone stays
+  connected to its current hub until you change the address.
+- **Reading in the app**: a tap on a dot opens the note; its links are big rows showing
+  the direction and the relation, a _Linked: N_ button under the title jumps to them,
+  and _Back_ returns to where you were. Editing tools such as 5 Whys and Link check are
+  left out to keep it simple. You can import a graph settings file on the settings tab.
 
 See [INSTALL.md](INSTALL.md#android-app).
 

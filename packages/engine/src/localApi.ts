@@ -15,6 +15,7 @@ import {
   reviewQuerySchema,
   syncActionInputSchema,
   syncConnectInputSchema,
+  syncExportInputSchema,
   syncProbeQuerySchema,
   syncRestoreInputSchema,
   updateEdgeInputSchema,
@@ -86,8 +87,13 @@ export interface LocalApiOptions {
   readOnly: boolean;
 }
 
-/** Statuses that may change data on a read-only device anyway: sync's own. */
-const SYNC_WRITES = new Set(['POST /sync/connect', 'POST /sync/pull', 'DELETE /sync']);
+/** Writes a read-only device may make anyway: sync's own (export leaves its copy alone). */
+const SYNC_WRITES = new Set([
+  'POST /sync/connect',
+  'POST /sync/pull',
+  'POST /sync/export',
+  'DELETE /sync',
+]);
 
 export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
   const routes: Route[] = [];
@@ -209,6 +215,10 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
   add('POST', '/sync/connect', ({ body }) => sync.connect(syncConnectInputSchema.parse(body)));
   add('POST', '/sync/push', ({ body }) => sync.push(syncActionInputSchema.parse(body ?? {}).force));
   add('POST', '/sync/pull', ({ body }) => sync.pull(syncActionInputSchema.parse(body ?? {}).force));
+  add('POST', '/sync/export', ({ body }) => {
+    const input = syncExportInputSchema.parse(body);
+    return sync.exportTo(input.hubUrl, input.over);
+  });
   add('GET', '/sync/probe', ({ query }) => sync.probe(syncProbeQuerySchema.parse(query).hubUrl));
   // The hub's version history, and restoring one (desktop only: not a sync write).
   add('GET', '/sync/versions', () => sync.versions());

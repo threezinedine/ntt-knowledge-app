@@ -7,6 +7,7 @@ import {
   type HubVersionList,
   type Snapshot,
   type SyncConnectInput,
+  type SyncExportResult,
   type SyncProbeResult,
   type SyncStatus,
 } from '@km/core';
@@ -56,6 +57,9 @@ const toVersion = ({ version, hash, createdAt, deviceName }: HubVersion): HubVer
   createdAt,
   deviceName,
 });
+
+/** The same address, however its host is capitalised or its default port written. */
+const sameAddress = (a: string, b: string): boolean => new URL(a).href === new URL(b).href;
 
 /** The hub's head: its highest version number, whatever order the list came in. */
 export function newestVersion(kept: readonly HubVersionInfo[]): HubVersionInfo | undefined {
@@ -228,6 +232,64 @@ export function createSyncService({
     return statusOf(after, isChanged(after, now.hash, now.empty), version, null);
   }
 
+  /**
+   * Is the hub at `hubUrl` (newest version `head`) the one this device is
+   * linked to? One hub has several addresses (its ts.net name, its Tailscale
+   * IP), so their newest versions are compared too. When the linked address
+   * doesn't answer this can't be told (the old host may be gone): it counts as
+   * another hub, so the user is asked as usual.
+   */
+  async function isLinkedHub(link: SyncLink, hubUrl: string, head: HubVersion): Promise<boolean> {
+    if (sameAddress(link.hubUrl, hubUrl)) return true;
+    try {
+      const mine = await client(link).head();
+      return (
+        mine?.version === head.version &&
+        mine.hash === head.hash &&
+        mine.createdAt === head.createdAt
+      );
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return false;
+    }
+  }
+
+  /**
+   * Sends this device's copy to another hub (moving to a new server). Allowed
+   * on the phone too: it changes neither the copy nor the link. Refused for
+   * the hub this device is linked to, unless that one is empty: an old copy
+   * must not become its newest version this way (that is what push is for).
+   */
+  async function exportTo(
+    hubUrl: string,
+    over: Pick<HubVersion, 'version' | 'hash'> | null,
+  ): Promise<SyncExportResult> {
+    const snapshot = readSnapshot(db);
+    if (isEmptySnapshot(snapshot)) {
+      throw new ConflictError('EXPORT_EMPTY', 'This device has no data to send');
+    }
+    const hash = snapshotHash(canonicalSnapshotJson(snapshot));
+    const { head } = await check(hubUrl);
+    if (head?.hash === hash) return { version: head };
+    const link = repos.sync.get();
+    if (head !== null && link && (await isLinkedHub(link, hubUrl, head))) {
+      throw new ConflictError('EXPORT_SAME_HUB', 'This device is already connected to that hub');
+    }
+    // Based on the version the user agreed to go over, never forced: other data
+    // there, or a version newer than the one shown, answers SYNC_BEHIND.
+    const version = await new HubClient(hubUrl, fetch).push({
+      baseVersion: over?.version ?? null,
+      baseHash: over?.hash ?? null,
+      force: false,
+      snapshot,
+      deviceName: link?.deviceName ?? suggestedName,
+    });
+    if (version.hash !== hash) {
+      throw new AppError(502, 'BAD_GATEWAY', 'The hub stored different data than was sent');
+    }
+    return { version };
+  }
+
   /** Refuses to replace this device's unpushed changes unless forced; returns its hash now. */
   const guardLocal = (link: SyncLink, force: boolean, verb: string): string => {
     const mine = local(link);
@@ -338,6 +400,7 @@ export function createSyncService({
     probe,
     connect,
     push,
+    exportTo,
     pull,
     versions,
     restore,

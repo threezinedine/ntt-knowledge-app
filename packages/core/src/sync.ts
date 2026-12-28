@@ -265,6 +265,26 @@ export interface SyncProbeResult {
   head: HubVersion | null;
 }
 
+/**
+ * POST /api/sync/export (on the device): send this device's copy to another
+ * hub as its newest version, e.g. to move to a new server. Neither the copy
+ * nor the link to the current hub changes.
+ */
+export const syncExportInputSchema = z.strictObject({
+  hubUrl: hubUrlSchema,
+  /** The other data on that hub the user agreed to go over: its newest version, as shown. */
+  over: z
+    .strictObject({ version: z.number().int().positive(), hash: z.string() })
+    .nullable()
+    .default(null),
+});
+export type SyncExportInput = z.input<typeof syncExportInputSchema>;
+
+export interface SyncExportResult {
+  /** What the copy is on that hub now. */
+  version: HubVersion;
+}
+
 /** POST /api/sync/push and /api/sync/pull. */
 export const syncActionInputSchema = z.strictObject({
   /** Overwrite anyway (after the user confirmed the warning). */

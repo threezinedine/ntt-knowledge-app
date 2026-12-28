@@ -220,8 +220,8 @@ a `dependencies` entry of `@km/server`, `@km/core` or `@km/engine`, or the image
   Migration 14 dropped `sessions` and `hub_devices` and blanked the tokens: an older
   hub binary can't open a migrated DB.
 - Read-only = the phone app (`isNativeApp()`), enforced **on the device only**: its
-  engine refuses writes except sync's own (connect, pull, disconnect; restore is not
-  one), `push()` and `restore()` throw `READ_ONLY` before any request, and as a
+  engine refuses writes except sync's own (connect, pull, export, disconnect; restore is
+  not one), `push()` and `restore()` throw `READ_ONLY` before any request, and as a
   pull-only device (`pullOnly`) `localChanged` is always false, so a pull never asks
   first and never raises SYNC_LOCAL_CHANGES. `features/readOnly.ts` (`useReadOnly()`) hides every
   editing control, and `NodeView` replaces the editor. A new editing control must check
@@ -236,6 +236,14 @@ a `dependencies` entry of `@km/server`, `@km/core` or `@km/engine`, or the image
   editable devices keep double-click; `Enter` opens the focused or only selected dot
   everywhere. The main graph's pan/zoom is kept per tab (`viewportMemory.ts`,
   sessionStorage, written only on user moves) and restored instead of a fit.
+- **Send to another server** (`POST /sync/export`, `features/sync/ExportPanel.tsx`, the
+  user asked for it, to change hosts): the phone app's Server tab sends its copy to
+  another hub. Phone app only, since a browser can't reach a second hub (no CORS). It
+  changes neither the copy nor the link; other data there asks first (SYNC_BEHIND),
+  and the answer covers only the version shown (`over`, never `force`); the linked hub is
+  refused (`EXPORT_SAME_HUB`) unless it is empty, under any of its addresses (heads are
+  compared too, when the linked address answers). History and level
+  table don't go along.
 - Phone layout (`useNarrowScreen()`, `max-width: 800px`: the Android app and narrow
   browsers alike), the user's design: **one view per tab** in the bottom bar: Graph,
   Nodes (`/nodes`: search + list), Fields (`/fields`), Graph settings, **Server**

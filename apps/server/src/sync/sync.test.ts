@@ -8,6 +8,7 @@ import {
   type HubVersionList,
   type ReviewToday,
   type Snapshot,
+  type SyncExportResult,
   type SyncStatus,
 } from '@km/core';
 import {
@@ -695,6 +696,112 @@ describe('idempotent push and status', () => {
     // The test clock doesn't move: the delete has the node's own timestamp.
     await a.request('DELETE', `/api/nodes/${node.id}`);
     expect(connected(await status(a)).localChanged).toBe(true);
+  });
+});
+
+describe('sending the copy to another hub', () => {
+  const OTHER_URL = 'http://other.test:4317';
+  let other: Hub;
+  let phone: Device;
+
+  beforeEach(async () => {
+    other = await createTestApp({ allowedHosts: ['other.test'] });
+    const toOther = injectFetch(() => other.app);
+    phone = await createDevice({
+      readOnly: true,
+      fetch: (url, init) => (url.startsWith(OTHER_URL) ? toOther(url, init) : fetch(url, init)),
+    });
+    await connect(a, 'PC A');
+    await createNode(a, 'Moves along');
+    await push(a);
+    await connect(phone, 'Phone');
+    await pull(phone);
+  });
+  afterEach(async () => {
+    await Promise.all([other.close(), phone.close()]);
+  });
+
+  const send = (hubUrl = OTHER_URL, over: Pick<HubVersion, 'version' | 'hash'> | null = null) =>
+    phone.request<SyncExportResult & ApiErrorBody>('POST', '/api/sync/export', { hubUrl, over });
+  const shown = async (h: Hub) => {
+    const head = await headOf(h);
+    return head && { version: head.version, hash: head.hash };
+  };
+  const headOf = async (h: Hub) =>
+    (await h.request<{ head: HubVersion | null }>('GET', '/api/hub/head')).body.head;
+
+  it('the phone fills an empty hub; its link and copy stay as they were', async () => {
+    const before = await status(phone);
+    const sent = await send();
+    expect(sent.status).toBe(200);
+    expect(sent.body.version).toMatchObject({ version: 1, deviceName: 'Phone' });
+    expect((await headOf(other))?.hash).toBe((await headOf(hub))?.hash);
+    expect(await status(phone)).toEqual(before);
+    // Again: the same data is already there, nothing new is kept.
+    expect((await send()).body.version.version).toBe(1);
+
+    // Another device then pulls it from the new hub, and the phone can switch to it.
+    const c = await createDevice({ fetch: injectFetch(() => other.app) });
+    await c.request('POST', '/api/sync/connect', { hubUrl: OTHER_URL, deviceName: 'PC C' });
+    await pull(c);
+    expect(await titles(c)).toEqual(['Moves along']);
+    await c.close();
+    await phone.request('POST', '/api/sync/connect', { hubUrl: OTHER_URL, deviceName: 'Phone' });
+    expect(connected(await status(phone)).synced?.version).toBe(1);
+  });
+
+  it('asks before going over other data there, which stays in the history', async () => {
+    await b.request('POST', '/api/nodes', { title: 'Already there' });
+    const snapshot = readSnapshot(b.db);
+    await other.request('POST', '/api/hub/versions', { baseVersion: null, snapshot });
+    const refused = await send();
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toMatchObject({
+      reason: 'SYNC_BEHIND',
+      details: { head: { version: 1 } },
+    });
+    expect((await headOf(other))?.version).toBe(1);
+    const agreed = await shown(other);
+
+    // Someone pushes meanwhile: the answer was about version 1, so it asks again.
+    await b.request('POST', '/api/nodes', { title: 'Later' });
+    const later = readSnapshot(b.db);
+    await other.request('POST', '/api/hub/versions', { baseVersion: 1, snapshot: later });
+    expect((await send(OTHER_URL, agreed)).body.error.reason).toBe('SYNC_BEHIND');
+
+    expect((await send(OTHER_URL, await shown(other))).body.version.version).toBe(3);
+    const kept = (await other.request<HubVersionList>('GET', '/api/hub/versions')).body.versions;
+    expect(kept.map((v) => v.version)).toEqual([3, 2, 1]);
+  });
+
+  it('never puts an old copy over the hub it is linked to, whatever its address', async () => {
+    await createNode(a, 'Newer');
+    await push(a);
+    for (const address of [`${HUB_URL}/`, 'http://HUB.test:4317', 'http://100.64.0.1:4317']) {
+      const refused = await send(address, await shown(hub));
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.reason).toBe('EXPORT_SAME_HUB');
+    }
+    expect((await headOf(hub))?.version).toBe(2);
+  });
+
+  it('works while the old hub is gone, and after disconnecting', async () => {
+    phone.db.prepare("UPDATE sync_state SET hub_url = 'http://unreachable:1'").run();
+    expect((await send()).status).toBe(200);
+    await phone.request('DELETE', '/api/sync');
+    expect((await send()).status).toBe(200);
+  });
+
+  it('says when there is nothing to send, no hub there, or a bad address', async () => {
+    const empty = await createDevice({ fetch, readOnly: true });
+    const res = await empty.request<ApiErrorBody>('POST', '/api/sync/export', {
+      hubUrl: OTHER_URL,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.error.reason).toBe('EXPORT_EMPTY');
+    await empty.close();
+    expect((await send('http://unreachable:1')).body.error.reason).toBe('HUB_UNREACHABLE');
+    expect((await send('other.test')).status).toBe(400);
   });
 });
 

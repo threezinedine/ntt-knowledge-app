@@ -17,6 +17,8 @@ import type {
   HubConfig,
   HubVersionList,
   SyncConnectInput,
+  SyncExportInput,
+  SyncExportResult,
   SyncProbeResult,
   SyncStatus,
   Tag,
@@ -147,6 +149,8 @@ export const api = {
     push: (force: boolean) => request<SyncStatus>('POST', '/sync/push', { force }),
     pull: (force: boolean) => request<SyncStatus>('POST', '/sync/pull', { force }),
     disconnect: () => request<undefined>('DELETE', '/sync'),
+    /** Sends this device's copy to another hub; the link stays as it is. */
+    exportTo: (input: SyncExportInput) => request<SyncExportResult>('POST', '/sync/export', input),
     /** The hub's kept versions, newest first. */
     versions: () => request<HubVersionList>('GET', '/sync/versions'),
     /** Replaces this device's data with an older hub version (desktop only). */

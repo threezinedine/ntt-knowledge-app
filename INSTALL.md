@@ -218,8 +218,27 @@ The Gradle wrapper is pinned to 9.1.0 so it runs on Android Studio's bundled JDK
 
 The app opens on its **Server** tab until it is connected: turn Tailscale on, enter the
 hub's address (`https://<machine>.<tailnet>.ts.net`), **Connect**, then **Pull newest**.
-The phone only pulls; it never pushes. Rebuild the app after updating the code; the copy
-on the phone stays.
+The phone only pulls from that hub; it never pushes to it. Rebuild the app after updating
+the code; the copy on the phone stays.
+
+To move to another hub from the phone:
+
+1. **Push** from every computer to the old hub, then **Pull newest** on the phone.
+2. Start the new hub, then use **Send to another server** on the phone's Server tab.
+3. Open the new hub's address in each browser, connect and **Pull**: a new address starts
+   with an empty copy there.
+4. Change the address on the phone's Server tab.
+
+If the old hub is already gone, the phone sends the copy it has; edits a computer never
+pushed are not in it. The version history and `level-config.json` don't go along.
+
+On Linux, build the APK with:
+
+```sh
+npm run mobile:sync
+cd apps/mobile/android
+JAVA_HOME=/opt/android-studio/jbr ANDROID_HOME=~/Android/Sdk sh gradlew assembleDebug
+```
 
 ## Upgrading from a version with pairing codes
 
