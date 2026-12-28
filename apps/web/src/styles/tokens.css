@@ -116,6 +116,9 @@
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
   --tabbar-bg: rgb(40 44 53 / 94%); /* --surface-3 at 94%: the phone's floating tab bar */
+  --panel-over-canvas-bg: rgb(
+    40 44 53 / 96%
+  ); /* --surface-3 at 96%: panels over the live graph (no blur) */
   /* Room kept free at the bottom for toasts and warnings (the tab bar on a phone). */
   --bottom-ui: 16px;
 

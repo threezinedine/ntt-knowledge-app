@@ -237,6 +237,21 @@ test.describe('keyboard shortcuts', () => {
     await expect(row).toContainText('Default');
   });
 
+  test('the hidden 3D toggle is not listed and never reported as a clash', async ({ page }) => {
+    await page.goto('/shortcuts');
+    await expect(page.getByTestId('shortcut-km.go.tags')).toBeVisible();
+    await expect(page.getByTestId('shortcut-km.graph.toggle3d')).toHaveCount(0);
+
+    const row = page.getByTestId('shortcut-km.go.tags');
+    await row.getByRole('button', { name: 'Change keybinding of Go to Tags' }).click();
+    const recorder = page.getByRole('dialog', { name: 'New keybinding for Go to Tags' });
+    await page.keyboard.press('Shift+3'); // the 3D toggle's default key
+    await expect(page.getByTestId('recorded-keys')).toHaveText('Shift+3');
+    await expect(recorder.getByText(/Also used by/)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(recorder).toBeHidden();
+  });
+
   test('holding a shortcut runs it once (no auto-repeat)', async ({ page }) => {
     await page.goto('/');
     await page.keyboard.down('Alt');

@@ -48,19 +48,21 @@ export function ReviewPage() {
   // heading once none are left), so the keyboard user keeps their spot.
   const listRef = useRef<HTMLUListElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // Which card's place to focus, and the cards as they were before the change:
-  // focus moves once the refetched cards are in and no dialog holds focus.
-  const focusAfter = useRef<{ index: number; data: typeof review.data } | null>(null);
+  // Which card's place to focus, and when the cards were last fetched before
+  // the change: focus moves after the next fetch lands (even one that returns
+  // equal data, which keeps the same reference) and no dialog holds focus, so
+  // a pending focus never lingers until some unrelated refetch.
+  const focusAfter = useRef<{ index: number; fetchedAt: number } | null>(null);
   useEffect(() => {
     const pending = focusAfter.current;
-    if (pending === null || linking !== null || review.data === pending.data) return;
+    if (pending === null || linking !== null || review.dataUpdatedAt === pending.fetchedAt) return;
     focusAfter.current = null;
     const items = listRef.current?.querySelectorAll<HTMLElement>(':scope > li');
     const next = items?.[Math.min(pending.index, items.length - 1)];
     (next ?? headingRef.current)?.focus();
-  }, [review.data, linking]);
+  }, [review.dataUpdatedAt, linking]);
   const focusLater = (index: number | null) => {
-    focusAfter.current = index === null ? null : { index, data: review.data };
+    focusAfter.current = index === null ? null : { index, fetchedAt: review.dataUpdatedAt };
   };
 
   const send = (card: ReviewCard, index: number, result: ReviewResult) => {

@@ -891,7 +891,7 @@ button.small {
   max-height: calc(100% - 73px);
   overflow-y: auto;
   padding: 10px 14px 14px;
-  background: rgb(40 44 53 / 96%);
+  background: var(--panel-over-canvas-bg);
   border: 1px solid var(--glass-border);
   border-radius: var(--r-lg);
   box-shadow: var(--elev-3);
@@ -3083,7 +3083,8 @@ summary:focus-visible {
   box-shadow: var(--focus-ring-inset) !important;
 }
 /* CodeMirror drops its own focus outline (cmTheme.ts); the well shows focus instead. */
-.markdown-source:focus-within {
+.markdown-source:focus-within,
+.title-vim:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

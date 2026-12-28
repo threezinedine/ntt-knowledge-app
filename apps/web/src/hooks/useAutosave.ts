@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isReloading } from '../local/engine';
 
 export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -123,6 +124,8 @@ export function useAutosave<T>(
   useEffect(() => {
     if (status === 'saved') return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      // A pull or restore reloads on purpose: its data replaces this edit anyway.
+      if (isReloading()) return;
       event.preventDefault();
     };
     window.addEventListener('beforeunload', onBeforeUnload);

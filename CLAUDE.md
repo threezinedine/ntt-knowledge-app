@@ -19,7 +19,7 @@ This file is the **only** context that travels between machines: Claude's auto-m
 lives in `~/.claude/` on each PC and is not in git. Anything a later session must know
 (user preferences, scope decisions, "don't do X") goes **here**, not only in memory.
 
-Repo: `git@github.com:threezinedine/ntt-knowlege-app.git`, single branch `master`.
+Repo: `git@github.com:threezinedine/ntt-knowledge-app.git`, single branch `master`.
 Before working: `git pull --rebase`. When done (and `npm run check` is green): commit
 on `master` and push; the user asks for this. Commit style: `[feature] …` / `[fix] …`,
 lower-case summary, e.g. `[fix] sync review fixes: …`.

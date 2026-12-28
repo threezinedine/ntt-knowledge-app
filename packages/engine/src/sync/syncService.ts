@@ -57,6 +57,14 @@ const toVersion = ({ version, hash, createdAt, deviceName }: HubVersion): HubVer
   deviceName,
 });
 
+/** The hub's head: its highest version number, whatever order the list came in. */
+export function newestVersion(kept: readonly HubVersionInfo[]): HubVersionInfo | undefined {
+  return kept.reduce<HubVersionInfo | undefined>(
+    (best, v) => (best === undefined || v.version > best.version ? v : best),
+    undefined,
+  );
+}
+
 /**
  * This device's side of sync (see @km/core sync.ts): link to a hub, push
  * this device's data as the hub's newest version, or pull the newest version
@@ -313,11 +321,7 @@ export function createSyncService({
     const hub = client(link);
     const kept = await hub.versions();
     const target = kept.find((v) => v.version === version);
-    // The hub's head is its highest number, whatever order the list came in.
-    const head = kept.reduce<HubVersionInfo | undefined>(
-      (best, v) => (best === undefined || v.version > best.version ? v : best),
-      undefined,
-    );
+    const head = newestVersion(kept);
     if (!target || !head) {
       // The same answer as a version pruned between the list and the fetch.
       throw hubError('HUB_VERSION_GONE', `The hub doesn't keep version ${String(version)}`);

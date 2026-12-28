@@ -33,8 +33,8 @@ network.
 ## Option 1: Docker
 
 ```sh
-git clone git@github.com:threezinedine/ntt-knowlege-app.git
-cd ntt-knowlege-app
+git clone git@github.com:threezinedine/ntt-knowledge-app.git
+cd ntt-knowledge-app
 docker compose up -d --build     # or: npm run docker:up
 ```
 
@@ -68,8 +68,8 @@ one, is `/data/level-config.json`.
 ## Option 2: from source
 
 ```sh
-git clone git@github.com:threezinedine/ntt-knowlege-app.git
-cd ntt-knowlege-app
+git clone git@github.com:threezinedine/ntt-knowledge-app.git
+cd ntt-knowledge-app
 npm install
 npm run build
 npm start              # http://127.0.0.1:4317
@@ -245,7 +245,8 @@ on the phone stays.
 - The hub only answers known hostnames (DNS-rebinding guard), refuses Funnel requests,
   and only takes writes sent as JSON, which a web page on another site can't send to it
   (the browser would have to ask first, and the hub never says yes). A browser's write
-  must also come from the hub's own address.
+  must also come from the hub's own address (when a proxy has hidden that address:
+  loopback, this machine's own `*.ts.net` name or `KM_PUBLIC_URL`).
 - Read-only is enforced on the phone itself: the hub can't tell devices apart.
 - Each device's copy is as safe as that device: anyone using its browser profile can
   open it, and so can anyone with a file it was saved to.

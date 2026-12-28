@@ -22,6 +22,7 @@ import {
   toWikilinkEdges,
   type KmFlowEdge,
   type KmFlowNode,
+  type KmNodeData,
 } from './flowMapping';
 import { useForceLayout } from './forceLayout';
 import { shadingOn, useGraphSettings } from './graphSettings';
@@ -124,14 +125,18 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
       position: null,
     }));
     const graphEdges = local.data.edges;
+    // Same accessible name as the big graph's dots. The link count is the one
+    // this view shows (links inside the local graph), as the dot sizes are.
+    const ariaLabelOf = (d: KmNodeData) =>
+      t('graph.nodeLabel', { title: d.label, type: d.nodeType, count: d.links });
     setNodes((prev) =>
-      toFlowNodes(summaries, graphEdges, prev, sizes, true).map((n) => ({
+      toFlowNodes(summaries, graphEdges, prev, sizes, true, undefined, ariaLabelOf).map((n) => ({
         ...n,
         selected: n.id === nodeId, // the node being edited stands out
       })),
     );
     setEdges((prev) => toFlowEdges(graphEdges, prev));
-  }, [local.data, nodeId, sizes, setNodes, setEdges]);
+  }, [local.data, nodeId, sizes, setNodes, setEdges, t]);
 
   const wikiEdges = useMemo(
     () =>

@@ -13,9 +13,26 @@ import {
   resetBinding,
   setBinding,
   useBindings,
+  type Bindings,
 } from './keybindingStore';
 import { Keys } from './Keys';
 import { tooltip } from './useCommandTooltip';
+
+/**
+ * The bindings of the commands this build shows. The parked 3D graph's toggle
+ * does nothing where the 3D view is hidden, so it is neither listed nor
+ * reported as a clash with a key the user picks.
+ */
+function useVisibleBindings(): Bindings {
+  const all = useBindings();
+  const [show3d] = useState(experimental3d);
+  return useMemo(() => {
+    if (show3d) return all;
+    const visible = new Map(all);
+    visible.delete('km.graph.toggle3d');
+    return visible;
+  }, [all, show3d]);
+}
 
 type RecordMode = 'replace' | 'add';
 interface Recording {
@@ -26,7 +43,7 @@ interface Recording {
 /** VS Code's "Keyboard Shortcuts" editor: every command, its keys, and rebinding. */
 export function ShortcutsPage() {
   const { t } = useI18n();
-  const bindings = useBindings();
+  const bindings = useVisibleBindings();
   const [search, setSearch] = useState('');
   const [recording, setRecording] = useState<Recording | null>(null);
   const conflicts = useMemo(() => findConflicts(bindings), [bindings]);
@@ -36,10 +53,8 @@ export function ShortcutsPage() {
   };
 
   const label = (c: CommandSpec) => `${t(c.category)}: ${t(c.title)}`;
-  const [show3d] = useState(experimental3d);
   const rows = COMMAND_LIST.filter((c) => {
-    // The parked 3D graph's toggle does nothing where the 3D view is hidden.
-    if (c.id === 'km.graph.toggle3d' && !show3d) return false;
+    if (!bindings.has(c.id)) return false;
     if (search.trim() === '') return true;
     const keysText = (bindings.get(c.id) ?? []).map((k) => formatBinding(k)).join(' ');
     return fuzzyMatch(search, label(c)) !== null || fold(keysText).includes(fold(search.trim()));
@@ -187,7 +202,7 @@ function KeyRecorder({
   onDone: () => void;
 }) {
   const { t } = useI18n();
-  const bindings = useBindings();
+  const bindings = useVisibleBindings();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [presses, setPresses] = useState<KeyPress[]>([]);
   const binding = presses.join(' ');

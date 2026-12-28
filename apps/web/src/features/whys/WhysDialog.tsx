@@ -19,6 +19,7 @@ import {
 } from '../../api/queries';
 import { CloseIcon } from '../../components/icons';
 import { showToast } from '../../components/toast';
+import { isReloading } from '../../local/engine';
 import { useI18n } from '../../i18n/context';
 import { buildWhysPrompt, PROMPT_LANGUAGES, WHYS_COMMANDS, type PromptLanguage } from './prompt';
 import { promptInput, usePromptLanguage } from './useWhysPrompt';
@@ -56,6 +57,9 @@ export function WhysDialog({ node, onClose }: Props) {
   useEffect(() => {
     if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      // A pull or restore reloads on purpose and replaces this page anyway
+      // (unreachable while this modal is open: the title bar is inert).
+      if (isReloading()) return;
       e.preventDefault();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
