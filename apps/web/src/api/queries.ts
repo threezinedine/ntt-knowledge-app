@@ -7,6 +7,7 @@ import type {
   GraphNode,
   GraphSnapshot,
   NodePositionsInput,
+  NodeSearchHit,
   ReviewAnswerInput,
   SyncConnectInput,
   SyncExportInput,
@@ -17,7 +18,13 @@ import type {
   UpdateWhySessionInput,
 } from '@km/core';
 import { useEffect, useRef } from 'react';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { flushAllAutosaves } from '../hooks/useAutosave';
 import { reloadAfterClosing } from '../local/engine';
 import { api } from './client';
@@ -57,8 +64,20 @@ export const keys = {
   whys: (nodeId: string) => ['whys', nodeId] as const,
 };
 
+/** The node list: every note, or those `q` finds (with a quote from their text). */
 export const useNodeList = (q: string) =>
-  useQuery({ queryKey: keys.nodeList(q), queryFn: () => api.nodes.list({ q }) });
+  useQuery({
+    queryKey: keys.nodeList(q),
+    queryFn: async (): Promise<NodeSearchHit[]> => {
+      if (q === '') {
+        const nodes = await api.nodes.list();
+        return nodes.map(({ id, type, title }) => ({ id, type, title, snippet: null }));
+      }
+      return api.nodes.search(q);
+    },
+    // The last results stay while the next letter is searched (no "Loading…" flicker).
+    placeholderData: keepPreviousData,
+  });
 
 export const useNode = (id: string) =>
   useQuery({ queryKey: keys.node(id), queryFn: () => api.nodes.get(id) });
@@ -86,6 +105,7 @@ export const useSyncStatus = (enabled = true) =>
     enabled,
     staleTime: 10_000,
     refetchInterval: 60_000,
+    refetchOnReconnect: true, // the one answer that needs the network
     retry: false,
   });
 

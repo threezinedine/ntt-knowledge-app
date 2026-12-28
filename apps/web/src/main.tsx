@@ -33,7 +33,15 @@ const queryClient: QueryClient = new QueryClient({
   }),
   defaultOptions: {
     // Answers come from this device (the engine Worker): no network to retry.
-    queries: { staleTime: 5_000, retry: false, refetchOnWindowFocus: true },
+    // 'always': offline, the default would hold back every read and save until
+    // the network is back, and closing the page would lose the edits.
+    queries: {
+      staleTime: 5_000,
+      retry: false,
+      refetchOnWindowFocus: true,
+      networkMode: 'always',
+    },
+    mutations: { networkMode: 'always' },
   },
 });
 

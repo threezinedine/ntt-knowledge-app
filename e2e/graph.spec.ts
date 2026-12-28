@@ -191,4 +191,29 @@ test.describe('graph editor', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}$`));
   });
+
+  test('renaming a link never takes the graph off the screen', async ({ page, api, isMobile }) => {
+    test.skip(isMobile, 'Right-click on the canvas.');
+    const a = await api.createNode({ title: 'Here', position: { x: 0, y: 0 } });
+    const b = await api.createNode({ title: 'There', position: { x: 400, y: 0 } });
+    const edge = await api.createEdge(a.id, b.id, 'OLD');
+    await page.goto('/');
+    await expect(page.locator('.react-flow__edge-text')).toBeVisible();
+    // The refetch after the rename used to hide every dot for a frame, and draw
+    // the links anew: the link on screen must stay the same element throughout.
+    const line = page.getByTestId(`rf__edge-${edge.id}`);
+    await line.evaluate((el: { setAttribute: (name: string, value: string) => void }) => {
+      el.setAttribute('data-kept', 'yes');
+    });
+    await line.click({ button: 'right', force: true });
+    await page.getByRole('menuitem', { name: /^Rename/ }).click();
+    const editor = page.getByRole('textbox', { name: 'Link name' });
+    // Added behind the page's back: seeing it means the refetch was drawn.
+    await api.createNode({ title: 'Later', position: { x: 200, y: 200 } });
+    await editor.fill('NEW');
+    await editor.press('Enter');
+    await expect(page.locator('.react-flow__node', { hasText: 'Later' })).toBeVisible();
+    await expect(page.locator('.react-flow__edge-text')).toHaveText('NEW');
+    await expect(line).toHaveAttribute('data-kept', 'yes');
+  });
 });

@@ -10,6 +10,7 @@ import {
   localGraphQuerySchema,
   nodeListQuerySchema,
   nodePositionsInputSchema,
+  nodeSearchQuerySchema,
   nodeTotalExp,
   reviewAnswerInputSchema,
   reviewQuerySchema,
@@ -42,7 +43,7 @@ import type { SyncService } from './sync/syncService.js';
  */
 export interface LocalRequest {
   method: string;
-  /** After `/api`, with the query string, e.g. `/nodes?q=cpu`. */
+  /** After `/api`, with the query string, e.g. `/nodes/search?q=cpu`. */
   path: string;
   body?: unknown;
 }
@@ -114,6 +115,10 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
     repos.nodes.movePositions(nodePositionsInputSchema.parse(body).items);
     return undefined;
   });
+  // Before /nodes/:id, which would take 'search' for an id.
+  add('GET', '/nodes/search', ({ query }) =>
+    repos.nodes.search(nodeSearchQuerySchema.parse(query)),
+  );
   add('GET', '/nodes/:id', ({ params }) => repos.nodes.getOrThrow(idParams.parse(params).id));
   add('PATCH', '/nodes/:id', ({ params, body }) =>
     repos.wikilinks.updateNode(idParams.parse(params).id, updateNodeInputSchema.parse(body)),

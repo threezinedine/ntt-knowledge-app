@@ -107,7 +107,7 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
   const wikilinks = useWikilinks(settings.showWikilinks);
   const navigate = useNavigate();
   const flow = useReactFlow<KmFlowNode, KmFlowEdge>();
-  const [nodes, setNodes] = useNodesState<KmFlowNode>([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<KmFlowNode>([]);
   const [edges, setEdges] = useEdgesState<KmFlowEdge>([]);
   const { unlinkedRadius, linkedMinRadius, maxRadius } = settings;
   const sizes = useMemo(
@@ -182,6 +182,8 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
       {local.data?.nodes.length === 1 && <p className="muted">{t('localGraph.alone')}</p>}
       <ReactFlow<KmFlowNode, KmFlowEdge>
         nodes={nodes}
+        // Brings the measured sizes back: without them the dots blink (toFlowNodes).
+        onNodesChange={onNodesChange}
         edges={drawnEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}

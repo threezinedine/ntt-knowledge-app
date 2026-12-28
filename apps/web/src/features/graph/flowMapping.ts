@@ -135,6 +135,9 @@ export function toFlowNodes(
       dragging,
       data,
       selected: prev?.selected ?? false,
+      // Without its measured size React Flow hides a dot until it is measured
+      // again: the whole graph, links too, blinked on every refetch.
+      ...(prev?.measured ? { measured: prev.measured } : {}),
       ...(ariaLabelOf ? { ariaLabel: ariaLabelOf(data) } : {}),
     };
   });

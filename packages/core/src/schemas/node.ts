@@ -62,8 +62,14 @@ export const nodePositionsInputSchema = z.strictObject({
 export type NodePositionsInput = z.infer<typeof nodePositionsInputSchema>;
 
 export const nodeListQuerySchema = z.strictObject({
-  q: z.string().trim().max(NODE_TITLE_MAX).optional(),
   type: nodeTypeSchema.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 export type NodeListQuery = z.output<typeof nodeListQuerySchema>;
+
+/** GET /api/nodes/search (see search.ts). */
+export const nodeSearchQuerySchema = z.strictObject({
+  q: z.string().trim().min(1).max(NODE_TITLE_MAX),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+export type NodeSearchQuery = z.output<typeof nodeSearchQuerySchema>;

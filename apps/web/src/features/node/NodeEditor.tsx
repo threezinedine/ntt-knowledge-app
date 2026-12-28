@@ -9,6 +9,7 @@ import { isCoarsePointer } from '../../hooks/pointer';
 import { useI18n } from '../../i18n/context';
 import { JumpHint } from './JumpHint';
 import { KeyboardIndicator } from './KeyboardIndicator';
+import { dialogHasFocus } from './cmFocus';
 import { MarkdownEditor } from './MarkdownEditor';
 import { wantsTitleFocus } from './navState';
 import { draftToPatch, type NodeDraft as Draft } from './nodeDraft';
@@ -118,7 +119,7 @@ export function NodeEditor({ node }: { node: GraphNode }) {
   // keyboard would cover half the note every time it is opened to read.
   const contentOnOpen = useRef(!isNew && !isCoarsePointer());
   useEffect(() => {
-    if (contentOnOpen.current) contentRef.current?.focus();
+    if (contentOnOpen.current && !dialogHasFocus()) contentRef.current?.focus();
   }, []);
   useEffect(() => {
     if (!isNew) return;

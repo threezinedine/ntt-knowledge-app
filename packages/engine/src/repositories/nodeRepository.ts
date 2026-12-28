@@ -1,7 +1,10 @@
+import { createNoteSearch } from '@km/core';
 import type {
   CreateNodeData,
   GraphNode,
   NodeListQuery,
+  NodeSearchHit,
+  NodeSearchQuery,
   NodeSummary,
   Position,
   Props,
@@ -10,13 +13,7 @@ import type {
 import { countWords } from '@km/core';
 import { transaction } from '../database.js';
 import { NotFoundError } from '../errors.js';
-import {
-  escapeLike,
-  nextTimestamp,
-  parseJsonObject,
-  sameJson,
-  type RepoContext,
-} from './context.js';
+import { nextTimestamp, parseJsonObject, sameJson, type RepoContext } from './context.js';
 import { parseTagIds, tagIdsSubquery, type TagLinkRepository } from './tagLinkRepository.js';
 
 interface NodeRow {
@@ -36,6 +33,8 @@ type SummaryRow = Pick<NodeRow, 'id' | 'type' | 'title' | 'pos_x' | 'pos_y'>;
 
 const toPosition = (row: Pick<NodeRow, 'pos_x' | 'pos_y'>): Position | null =>
   row.pos_x === null || row.pos_y === null ? null : { x: row.pos_x, y: row.pos_y };
+
+type SearchRow = Pick<GraphNode, 'id' | 'type' | 'title' | 'content'>;
 
 const toSummary = (row: SummaryRow): NodeSummary => ({
   id: row.id,
@@ -103,6 +102,11 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
       WHERE n.deleted_at IS NULL ORDER BY n.id`,
   );
 
+  const selectSearchable = db.prepare(
+    `SELECT id, type, title, content FROM nodes
+      WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC`,
+  );
+
   function get(id: string): GraphNode | undefined {
     const row = selectById.get(id) as NodeRow | undefined;
     return row && toNode(row);
@@ -132,14 +136,10 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
       return get(id) !== undefined;
     },
 
-    /** Most recently *edited* first (layout moves don't count); `q` matches titles. */
+    /** Most recently *edited* first (layout moves don't count). */
     list(query: NodeListQuery): GraphNode[] {
       const where = ['n.deleted_at IS NULL'];
       const params: Record<string, string | number> = { limit: query.limit };
-      if (query.q) {
-        where.push("n.title LIKE :q ESCAPE '\\'");
-        params.q = `%${escapeLike(query.q)}%`;
-      }
       if (query.type) {
         where.push('n.type = :type');
         params.type = query.type;
@@ -147,6 +147,26 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
       const sql = `${SELECT_NODE} WHERE ${where.join(' AND ')}
                    ORDER BY n.updated_at DESC, n.id DESC LIMIT :limit`;
       return (db.prepare(sql).all(params) as unknown as NodeRow[]).map(toNode);
+    },
+
+    /**
+     * Notes with every word of `q` in the title or the text: title matches
+     * first, each group most recently edited first.
+     */
+    search({ q, limit }: NodeSearchQuery): NodeSearchHit[] {
+      const search = createNoteSearch(q);
+      const inTitle: NodeSearchHit[] = [];
+      const inText: NodeSearchHit[] = [];
+      const rows = selectSearchable.all() as unknown as SearchRow[];
+      for (const { id, type, title, content } of rows) {
+        if (inTitle.length === limit) break;
+        if (search.inTitle(title)) inTitle.push({ id, type, title, snippet: null });
+        else if (inTitle.length + inText.length < limit) {
+          const snippet = search.inText(title, content);
+          if (snippet) inText.push({ id, type, title, snippet });
+        }
+      }
+      return [...inTitle, ...inText].slice(0, limit);
     },
 
     /** Every live node, by title (export). */

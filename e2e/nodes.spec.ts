@@ -94,6 +94,25 @@ test.describe('node editing', () => {
     await expect(sidebar.getByRole('link', { name: /Rust ownership/ })).toBeVisible();
   });
 
+  test('searches the text too, and shows where the words are', async ({ page, api }) => {
+    const found = await api.createNode({
+      title: 'Bản đồ',
+      content: '# Ghi chú\n\nCon **đường** ngắn nhất.',
+    });
+    await api.createNode({ title: 'Đường phố' });
+    await api.createNode({ title: 'Cooking pasta' });
+    await page.goto('/');
+    await showNodeList(page);
+
+    const links = page.getByRole('navigation', { name: 'Nodes' }).getByRole('link');
+    await page.getByRole('searchbox', { name: 'Search nodes' }).fill('duong');
+    // The title match first; the text match quotes the text.
+    await expect(links).toHaveText([/Đường phố/, /Bản đồ.*Con \*\*đường\*\* ngắn nhất/]);
+    await expect(links.last().getByRole('mark')).toHaveText('đường');
+    await links.last().click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${found.id}$`));
+  });
+
   test('edits JSON properties', async ({ page, api }) => {
     const node = await api.createNode({ title: 'With props' });
     await page.goto(`/nodes/${node.id}`);
@@ -153,5 +172,28 @@ test.describe('node editing', () => {
     await expect(page.getByRole('navigation', { name: 'Nodes' }).getByText('Doomed')).toHaveCount(
       0,
     );
+  });
+
+  test('offline, edits are saved on this device and other notes open', async ({
+    page,
+    api,
+    context,
+  }) => {
+    const node = await api.createNode({ title: 'Edited' });
+    const other = await api.createNode({ title: 'Not opened yet', content: 'Still here.' });
+    await page.goto(`/nodes/${node.id}`);
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await expect(title).toHaveValue('Edited');
+    await context.setOffline(true);
+    await title.fill('Edited offline');
+    await expect.poll(async () => (await api.getNode(node.id)).title).toBe('Edited offline');
+
+    await showNodeList(page);
+    await page
+      .getByRole('navigation', { name: 'Nodes' })
+      .getByRole('link', { name: /Not opened yet/ })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${other.id}$`));
+    await expect(title).toHaveValue('Not opened yet');
   });
 });

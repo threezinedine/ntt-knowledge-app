@@ -1,4 +1,4 @@
-import type { ApiErrorBody, Edge, GraphNode, NodeEdges } from '@km/core';
+import type { ApiErrorBody, Edge, GraphNode, NodeEdges, NodeSearchHit } from '@km/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../testing/testApp.js';
 
@@ -54,16 +54,40 @@ describe('nodes API', () => {
     expect(res.body.position).toBeNull();
   });
 
-  it('searches titles case-insensitively and treats LIKE wildcards literally', async () => {
+  it('searches titles and text: titles first, then by last edit, quoting the text', async () => {
     await createNode('Graph theory');
     await createNode('100% done');
-    await createNode('Cooking');
+    t.tick();
+    await createNode('Maps', { content: 'Old: a graph too.' });
+    t.tick();
+    const maps = await createNode('Bản đồ', { content: 'Con đường là một **graph**.' });
+    t.tick();
+    const gone = await createNode('Graph, deleted');
+    await t.request('DELETE', `/api/nodes/${gone.id}`);
+    const search = async (q: string, more = '') =>
+      (
+        await t.request<NodeSearchHit[]>(
+          'GET',
+          `/api/nodes/search?q=${encodeURIComponent(q)}${more}`,
+        )
+      ).body;
 
-    const graph = await t.request<GraphNode[]>('GET', '/api/nodes?q=GRAPH');
-    expect(graph.body.map((n) => n.title)).toEqual(['Graph theory']);
+    const graph = await search('GRAPH');
+    expect(graph.map((n) => n.title)).toEqual(['Graph theory', 'Bản đồ', 'Maps']);
+    expect(graph[0]?.snippet).toBeNull();
+    expect(graph[1]).toEqual({
+      id: maps.id,
+      type: 'note',
+      title: 'Bản đồ',
+      snippet: { before: 'Con đường là một **', match: 'graph', after: '**.' },
+    });
+    // A limit never costs an older title match its place.
+    expect((await search('graph', '&limit=1')).map((n) => n.title)).toEqual(['Graph theory']);
 
-    const percent = await t.request<GraphNode[]>('GET', '/api/nodes?q=%25');
-    expect(percent.body.map((n) => n.title)).toEqual(['100% done']);
+    expect((await search('duong')).map((n) => n.title)).toEqual(['Bản đồ']);
+    expect((await search('%')).map((n) => n.title)).toEqual(['100% done']);
+    expect((await t.request('GET', '/api/nodes/search?q=%20')).status).toBe(400);
+    expect((await t.request('GET', '/api/nodes?q=graph')).status).toBe(400);
   });
 
   it('lists most recently updated first', async () => {

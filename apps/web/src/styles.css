@@ -413,6 +413,32 @@ h4 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A search hit in the text: the title, then the place it was found. */
+.node-list-item.has-snippet {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  border-radius: var(--r-lg);
+}
+.has-snippet .node-title {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.node-snippet {
+  flex: 0 0 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.node-snippet mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 600;
+}
 .sidebar > .muted,
 .sidebar > .error,
 .node-list > .muted {

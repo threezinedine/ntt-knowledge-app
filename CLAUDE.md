@@ -67,6 +67,11 @@ graph** (`features/graph/LocalGraphPanel.tsx`, editable page only) has its own d
 (`km.localGraph.depth`, 1–3), separate from Link check's, and always arranges itself.
 `linkMentions` must stay idempotent and linear (a 1 MB node settles in well under 1 s):
 unit-tested.
+Note search (sidebar / phone Nodes tab; `@km/core` search.ts, `GET /nodes/search`; the user
+asked for it): titles **and text**, every word must occur, title matches first, then by
+last edit, with a quote from the text. Letters typed plain find marked ones ("duong" →
+"đường"); marks that are typed must be there, the text may have more (so a word matches
+while it is typed), a tone on either vowel of a pair (hòa = hoà). Matched in JS, not SQL: LIKE only folds ASCII.
 The graph's tag colours (graph settings) are experimental: only top-level tags pick a
 colour, nested tags get paler shades, big dots stand out.
 
@@ -278,6 +283,9 @@ a `dependencies` entry of `@km/server`, `@km/core` or `@km/engine`, or the image
   literal values (no custom properties there in older browsers). No `transform` on
   `.km-node` (dot states stack via `--node-ring` / `--node-glow` / `--node-shadow`).
   Editors use `features/node/cmTheme.ts`, not CodeMirror's stock theme.
+- React Flow hides a dot (and redraws its links) when its node object has no `measured`:
+  rebuilt nodes must carry it over (`toFlowNodes`), and every `<ReactFlow>` needs
+  `onNodesChange` to receive it, or the graph blinks on each refetch.
 - Auto layout (`features/graph/forceLayout.ts`, d3-force; the user wanted Obsidian's
   self-arranging graph): on by default; positions come from the simulation and are
   **not saved** (a moving layout would always look like an unpushed change). With it
@@ -298,6 +306,8 @@ a `dependencies` entry of `@km/server`, `@km/core` or `@km/engine`, or the image
   even if it was never committed. Rewriting migration 6 broke sign-in; 7 repairs it.
 - PATCH semantics: `undefined` = leave as is, `null` = clear.
 - Multi-statement writes go through `transaction(db, fn)`.
+- Web: queries and mutations run with `networkMode: 'always'` (main.tsx): they are answered on
+  the device; TanStack's default pauses them offline, saves included.
 - Web: no `fetch` outside `api/client.ts` and `local/engine.ts` (the engine's hub
   requests); mutations invalidate via the `keys` factory.
 - Web i18n: no user-visible literal strings in components (text, `aria-label`, `placeholder`,

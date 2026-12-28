@@ -32,6 +32,17 @@ describe('toFlowNodes', () => {
     });
   });
 
+  it('keeps measured sizes over a refetch (without them the whole graph blinks)', () => {
+    const [node] = toFlowNodes([summary('a')], [], []);
+    const measured = { width: 20, height: 20 };
+    const again = toFlowNodes(
+      [summary('a'), summary('b')],
+      [],
+      [{ ...node, measured } as KmFlowNode],
+    );
+    expect(again.map((n) => n.measured)).toEqual([measured, undefined]);
+  });
+
   it('sizes dots with the given sizes', () => {
     const sizes = { unlinkedRadius: 3, linkedMinRadius: 10, maxRadius: 50 };
     const nodes = toFlowNodes([summary('a'), summary('b')], [], [], sizes);

@@ -52,7 +52,7 @@ async function workOn(t: TestApp): Promise<void> {
   ).toBe(204);
   t.tick();
   expect((await t.request('DELETE', `/api/nodes/${b.id}`)).status).toBe(204);
-  expect((await t.request<unknown[]>('GET', '/api/nodes?q=cpu')).body).toHaveLength(1);
+  expect((await t.request<unknown[]>('GET', '/api/nodes/search?q=cpu')).body).toHaveLength(1);
   expect((await t.request<{ tags: unknown[] }>('GET', '/api/exp')).body.tags).toHaveLength(1);
 }
 

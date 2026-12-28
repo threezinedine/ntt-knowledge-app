@@ -3,6 +3,10 @@ import type { EditorView } from '@codemirror/view';
 import type { ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { useCallback, useRef } from 'react';
 
+/** An open dialog (the palette, a question) has the keyboard: nothing that loads late may take it. */
+export const dialogHasFocus = (): boolean =>
+  Boolean(document.activeElement?.closest('dialog, [role="dialog"]'));
+
 /**
  * Focus for a `<CodeMirror>` that may not have its view yet: @uiw creates it
  * a render after mounting, so a focus asked for on mount (a new node, Alt+J
@@ -23,7 +27,7 @@ export function useCodeMirrorFocus() {
   }, []);
   const onCreateEditor = useCallback((view: EditorView) => {
     if (!pending.current) return;
-    apply(view, pending.current.selectAll);
+    if (!dialogHasFocus()) apply(view, pending.current.selectAll);
     pending.current = null;
   }, []);
   return { cmRef, focus, onCreateEditor };

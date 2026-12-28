@@ -7,6 +7,7 @@ import type {
   Edge,
   ExpSnapshot,
   NodeExp,
+  NodeSearchHit,
   ReviewAnswerInput,
   ReviewToday,
   GraphNode,
@@ -84,8 +85,9 @@ const qs = (params: Record<string, string | undefined>): string => {
 
 export const api = {
   nodes: {
-    list: (params: { q?: string; type?: string } = {}) =>
-      request<GraphNode[]>('GET', `/nodes${qs(params)}`),
+    list: () => request<GraphNode[]>('GET', '/nodes'),
+    /** Notes with every word of `q` in the title or the text. */
+    search: (q: string) => request<NodeSearchHit[]>('GET', `/nodes/search${qs({ q })}`),
     get: (id: string) => request<GraphNode>('GET', `/nodes/${id}`),
     create: (input: CreateNodeInput) => request<GraphNode>('POST', '/nodes', input),
     update: (id: string, patch: UpdateNodeInput) =>

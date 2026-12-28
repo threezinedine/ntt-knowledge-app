@@ -209,8 +209,10 @@ includes the titles, tags and content of those notes. The AI gives every link a 
 
 ## Finding things
 
-- **Sidebar**: all notes, most recently edited first, with a title search
-  (`Ctrl+Shift+F`).
+- **Sidebar**: all notes, most recently edited first, with a search
+  (`Ctrl+Shift+F`) through titles and text, offline too and on the phone. Every word must
+  be in the note; a match in the text shows the words around it. Typing without accents
+  works: `duong` finds _đường_.
 - **Go to Note** (`Ctrl+P`): type part of a title and press Enter.
 - **Command palette** (`F1` or `Ctrl+Shift+P`): every action, with recently used
   commands first.

@@ -16,11 +16,6 @@ export function parseJsonObject(raw: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/** Escapes `%`, `_` and `\` for use in `LIKE ... ESCAPE '\'`. */
-export function escapeLike(term: string): string {
-  return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 /**
  * Next `updated_at` for a row: wall clock, but never at or before the previous
  * value, so a backwards clock step can't make a newer write look older (LWW-safe).

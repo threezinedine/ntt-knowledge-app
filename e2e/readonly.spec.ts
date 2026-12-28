@@ -189,4 +189,17 @@ test.describe('read-only mode (the phone app)', () => {
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
     expect(writes).toEqual([]);
   });
+
+  test('the phone finds words in the text, offline too', async ({ page, api, context }) => {
+    await api.createNode({ title: 'Bản đồ', content: 'Con đường ngắn nhất.' });
+    await api.createNode({ title: 'Khác', content: 'Không có gì.' });
+    await phoneWithCopy(page, api);
+    await context.setOffline(true);
+    await showNodeList(page);
+    await page.getByRole('searchbox', { name: 'Search nodes' }).fill('con duong');
+    const links = page.getByRole('navigation', { name: 'Nodes' }).getByRole('link');
+    await expect(links).toHaveText([/Bản đồ.*Con đường ngắn nhất/]);
+    await links.first().click();
+    await expect(page.getByText('Con đường ngắn nhất.')).toBeVisible();
+  });
 });

@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from 'react';
+import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useCreateNode, useNodeList } from '../api/queries';
 import { runCommand, useCommandHandler } from '../commands/registry';
@@ -7,9 +7,12 @@ import { useCommandTooltip } from '../commands/useCommandTooltip';
 import { FieldLevels } from '../features/exp/FieldLevels';
 import { useNodeContextMenu } from '../features/node/NodeContextMenu';
 import { NEW_NODE_STATE } from '../features/node/navState';
+import { useDebounced } from '../hooks/useDebounced';
 import { useI18n } from '../i18n/context';
 import { useReadOnly } from '../features/readOnly';
 import { EmptyState } from '../features/sync/EmptyState';
+
+const SEARCH_PAUSE_MS = 120;
 
 /** The search box's id, for the "Search Nodes" command. */
 export const SIDEBAR_SEARCH_ID = 'km-node-search';
@@ -59,7 +62,8 @@ export function NewNodeCommand() {
 
 export function NodeListPane() {
   const [search, setSearch] = useState('');
-  const query = useDeferredValue(search.trim());
+  // A search reads every note: not once per letter of a word typed fast.
+  const query = useDebounced(search.trim(), SEARCH_PAUSE_MS);
   const nodes = useNodeList(query);
   const { t, errorText } = useI18n();
   const newTip = useCommandTooltip('km.node.new');
@@ -95,9 +99,13 @@ export function NodeListPane() {
       </div>
 
       <nav aria-label={t('sidebar.listLabel')} className="node-list">
-        {nodes.isPending && <p className="muted">{t('common.loading')}</p>}
+        {/* An empty list left from the last search says nothing about this one. */}
+        {(nodes.isPending || (nodes.isPlaceholderData && nodes.data.length === 0)) && (
+          <p className="muted">{t('common.loading')}</p>
+        )}
         {nodes.isError && <p className="error">{errorText(nodes.error)}</p>}
         {nodes.data?.length === 0 &&
+          !nodes.isPlaceholderData &&
           (query ? (
             <p className="muted">{t('sidebar.noMatch')}</p>
           ) : (
@@ -107,7 +115,7 @@ export function NodeListPane() {
           <NavLink
             key={node.id}
             to={`/nodes/${node.id}`}
-            className="node-list-item"
+            className={`node-list-item${node.snippet ? ' has-snippet' : ''}`}
             onContextMenu={(e) => {
               e.preventDefault();
               // From the keyboard (Menu key, Shift+F10) there is no pointer: use the item.
@@ -122,6 +130,13 @@ export function NodeListPane() {
           >
             <span className="node-type">{node.type}</span>
             <span className="node-title">{node.title}</span>
+            {node.snippet && (
+              <span className="node-snippet">
+                {node.snippet.before}
+                <mark>{node.snippet.match}</mark>
+                {node.snippet.after}
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>

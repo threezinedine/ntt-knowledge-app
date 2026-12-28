@@ -141,6 +141,28 @@ test.describe('wikilinks', () => {
     await expect(panel.getByTestId('local-graph')).toHaveCount(0);
   });
 
+  test('the local graph stays on screen while its notes change', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Editing page; the phone app only views.');
+    const a = await api.createNode({ title: 'Alpha' });
+    const b = await api.createNode({ title: 'Beta' });
+    const edge = await api.createEdge(a.id, b.id, 'NEXT');
+    await page.goto(`/nodes/${a.id}`);
+    const local = page.getByTestId('local-graph');
+    const line = local.getByTestId(`rf__edge-${edge.id}`);
+    await expect(line).toBeAttached();
+    // The dots are still settling here: neither that nor a refetch may draw the link anew.
+    await line.evaluate((el: { setAttribute: (name: string, value: string) => void }) => {
+      el.setAttribute('data-kept', 'yes');
+    });
+    await page.getByRole('textbox', { name: 'Title' }).fill('Renamed');
+    await expect(local.locator('.react-flow__node', { hasText: 'Renamed' })).toBeVisible();
+    await expect(line).toHaveAttribute('data-kept', 'yes');
+  });
+
   test('on a touch screen a finger drag over the local graph scrolls the page', async ({
     page,
     api,
