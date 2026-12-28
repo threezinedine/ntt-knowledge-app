@@ -16,6 +16,8 @@ export interface KmNodeData extends Record<string, unknown> {
   label: string;
   nodeType: string;
   radius: number;
+  /** How many links touch it (a self-loop counts twice), for its accessible name. */
+  links: number;
   color: string;
   /** A big dot of the tag colours: drawn so it stands out. */
   hub?: boolean;
@@ -66,8 +68,8 @@ export function toWikilinkEdges(
 const GRID_COLUMNS = 6;
 const GRID_GAP_X = 160;
 const GRID_GAP_Y = 120;
-/** Must match `--graph-line` in styles.css (markers can't read CSS variables). */
-const EDGE_COLOR = '#4a4a52';
+/** The arrow head's colour: React Flow puts it in the marker's inline style, where var() works. */
+export const EDGE_COLOR = 'var(--graph-line)';
 /** Arrow head size in px (about what 14 stroke-widths of the default 1.2px line were). */
 export const ARROW_SIZE = 17;
 
@@ -102,30 +104,38 @@ export function toFlowNodes(
   keepPositions = false,
   /** The graph's tag colours: replace the type colour where they reach. */
   tagColors?: TagColoringResult,
+  /**
+   * The dot's accessible name ("Rust, note, 3 links"), set on React Flow's
+   * focusable node wrapper.
+   */
+  ariaLabelOf?: (data: KmNodeData) => string,
 ): KmFlowNode[] {
   const prevById = new Map(previous.map((n) => [n.id, n]));
   const degree = degrees(edges);
   const range = degreeRange(degree);
   const colors = typeColors(nodes.map((n) => n.type));
   let unplaced = 0;
-  return nodes.map((node) => {
+  return nodes.map((node): KmFlowNode => {
     const prev = prevById.get(node.id);
     // A refetch landing mid-drag must not yank the node back to its old spot.
     const dragging = prev?.dragging === true;
     const stay = prev !== undefined && (dragging || keepPositions);
+    const data: KmNodeData = {
+      label: node.title,
+      nodeType: node.type,
+      radius: radiusForDegree(degree.get(node.id) ?? 0, range, sizes),
+      links: degree.get(node.id) ?? 0,
+      color: tagColors?.colors.get(node.id) ?? colors.get(node.type) ?? DEFAULT_NODE_COLOR,
+      hub: tagColors?.hubs.has(node.id) ?? false,
+    };
     return {
       id: node.id,
       type: 'circle' as const,
       position: stay ? prev.position : (node.position ?? fallbackPosition(unplaced++)),
       dragging,
-      data: {
-        label: node.title,
-        nodeType: node.type,
-        radius: radiusForDegree(degree.get(node.id) ?? 0, range, sizes),
-        color: tagColors?.colors.get(node.id) ?? colors.get(node.type) ?? DEFAULT_NODE_COLOR,
-        hub: tagColors?.hubs.has(node.id) ?? false,
-      },
+      data,
       selected: prev?.selected ?? false,
+      ...(ariaLabelOf ? { ariaLabel: ariaLabelOf(data) } : {}),
     };
   });
 }

@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { keys } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
@@ -45,27 +46,47 @@ export function LocalFileCommands() {
     can,
   );
 
+  // Opening a file replaces this device's copy: always asked first.
+  const [confirmOpen, setConfirmOpen] = useState<'onHub' | 'only' | null>(null);
+  const openFile = () => {
+    void (async () => {
+      await flushAllAutosaves();
+      const bytes = await pickDatabaseFile();
+      if (!bytes) return;
+      try {
+        await importDatabase(bytes);
+      } catch {
+        showToast(t('local.openFailed'));
+        return;
+      }
+      await reloadAfterClosing();
+    })();
+  };
   useCommandHandler(
     'km.local.openFromFile',
     () => {
-      // Always asked: this device's copy may be the only one (never pushed).
+      // This device's copy may be the only one (never pushed): say so.
       const status = qc.getQueryData<SyncStatus>(keys.sync);
       const safe = status?.connected === true && !status.localChanged;
-      if (!window.confirm(t(safe ? 'local.confirmOpen' : 'local.confirmOpenOnly'))) return;
-      void (async () => {
-        await flushAllAutosaves();
-        const bytes = await pickDatabaseFile();
-        if (!bytes) return;
-        try {
-          await importDatabase(bytes);
-        } catch {
-          showToast(t('local.openFailed'));
-          return;
-        }
-        await reloadAfterClosing();
-      })();
+      setConfirmOpen(safe ? 'onHub' : 'only');
     },
     can,
+  );
+  const confirmDialog = confirmOpen !== null && (
+    <ConfirmDialog
+      title={t('local.confirmOpenTitle')}
+      text={t(confirmOpen === 'onHub' ? 'local.confirmOpen' : 'local.confirmOpenOnly')}
+      confirmLabel={t('local.confirmOpenButton')}
+      danger
+      onCancel={() => {
+        setConfirmOpen(null);
+      }}
+      onConfirm={() => {
+        setConfirmOpen(null);
+        // Right from the click: the file picker needs a recent user gesture.
+        openFile();
+      }}
+    />
   );
 
   useCommandHandler(
@@ -94,32 +115,35 @@ export function LocalFileCommands() {
     can && disk.name !== null,
   );
 
-  if (!can || disk.name === null || (!disk.paused && !disk.error)) return null;
+  if (!can || disk.name === null || (!disk.paused && !disk.error)) return confirmDialog || null;
   return (
-    <div className="sync-warning" role="alert">
-      <p>
-        {disk.paused
-          ? t('local.paused', { name: disk.name })
-          : t('local.writeFailed', { name: disk.name })}
-      </p>
-      <div className="dialog-actions">
-        <button
-          type="button"
-          onClick={() => {
-            void forgetDiskFile();
-          }}
-        >
-          {t('local.stopSaving')}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            void resumeDiskFile();
-          }}
-        >
-          {t('local.resume')}
-        </button>
+    <>
+      {confirmDialog}
+      <div className="sync-warning" role="alert">
+        <p>
+          {disk.paused
+            ? t('local.paused', { name: disk.name })
+            : t('local.writeFailed', { name: disk.name })}
+        </p>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            onClick={() => {
+              void forgetDiskFile();
+            }}
+          >
+            {t('local.stopSaving')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void resumeDiskFile();
+            }}
+          >
+            {t('local.resume')}
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

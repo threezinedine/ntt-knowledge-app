@@ -121,3 +121,35 @@ export const SyncIcon = (p: P) => (
     <path d="M3.5 2.5V5H6M12.5 13.5V11H10" />
   </Icon>
 );
+
+/** Two stacked server units with status lights: the hub (the phone's Server tab). */
+export const ServerIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="2.5" y="2.5" width="11" height="4.5" rx="1" />
+    <rect x="2.5" y="9" width="11" height="4.5" rx="1" />
+    <path d="M5 4.75h.01M5 11.25h.01M8 4.75h3M8 11.25h3" />
+  </Icon>
+);
+
+/** Back (the phone's node page). */
+export const ArrowLeftIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M13 8H3M7 4L3 8l4 4" />
+  </Icon>
+);
+
+/** A link leaving this node: an arrow out of a dot. */
+export const LinkOutIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="4" cy="8" r="2" />
+    <path d="M6.5 8h7M11 5.5L13.5 8 11 10.5" />
+  </Icon>
+);
+
+/** A link coming into this node: an arrow into a dot. */
+export const LinkInIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="8" r="2" />
+    <path d="M2.5 8h7M7 5.5L9.5 8 7 10.5" />
+  </Icon>
+);

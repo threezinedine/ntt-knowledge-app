@@ -14,7 +14,14 @@ import {
   type Repositories,
 } from '@km/engine';
 import sqlite3InitModule, { type SAHPoolUtil, type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
-import type { FetchInit, FetchResult, FromWorker, Storage, ToWorker } from './protocol';
+import {
+  failureReply,
+  type FetchInit,
+  type FetchResult,
+  type FromWorker,
+  type Storage,
+  type ToWorker,
+} from './protocol';
 import { wasmDatabase } from './wasmDatabase';
 
 /**
@@ -79,8 +86,8 @@ const timeoutOf = (signal: AbortSignal | null | undefined): number =>
 /**
  * A database file the user picked, checked and cleaned in memory before it
  * replaces anything: it must be a Knowledge Manager database this version can
- * open (migrated here, on the copy), and it loses the device-local secrets of
- * wherever it came from (its hub link and token, a hub's devices and versions).
+ * open (migrated here, on the copy), and it loses the device-local state of
+ * wherever it came from (its hub link, a hub's versions).
  */
 function prepareImport(bytes: Uint8Array): Uint8Array {
   const mem = new sqlite3.oo1.DB(':memory:');
@@ -105,9 +112,7 @@ function prepareImport(bytes: Uint8Array): Uint8Array {
     if (version > migrations.length) throw new Error('Made by a newer version of the app');
     configure(copy);
     migrate(copy);
-    copy.exec(
-      'DELETE FROM sync_state; DELETE FROM hub_devices; DELETE FROM hub_versions; DELETE FROM sessions; VACUUM;',
-    );
+    copy.exec('DELETE FROM sync_state; DELETE FROM hub_versions; VACUUM;');
     return capi.sqlite3_js_db_export(mem.pointer as never);
   } finally {
     mem.close();
@@ -132,7 +137,9 @@ function open(): void {
 
 async function init(): Promise<Storage> {
   sqlite3 = await sqlite3InitModule();
-  if (typeof navigator.storage.getDirectory !== 'function') {
+  if (
+    typeof (navigator.storage as Partial<StorageManager> | undefined)?.getDirectory !== 'function'
+  ) {
     // No OPFS at all (an old browser, some private windows): memory only.
     open();
     return 'memory';
@@ -188,71 +195,82 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
     pendingFetches.delete(msg.id);
     return;
   }
-  if ((await ready) === 'failed' || (await ready) === 'busy') {
-    if (msg.type === 'request') {
-      post({
-        type: 'response',
-        id: msg.id,
-        status: 503,
-        body: { error: { code: 'INTERNAL_ERROR', message: 'The local database is not open' } },
-      });
-    }
-    return;
-  }
-  switch (msg.type) {
-    case 'request': {
-      const res = await handle({ method: msg.method, path: msg.path, body: msg.body });
-      post({ type: 'response', id: msg.id, status: res.status, body: res.body });
-      if (msg.method !== 'GET' && res.status < 300) post({ type: 'changed' });
+  try {
+    const storage = await ready;
+    if (storage === 'failed' || storage === 'busy') {
+      const notOpen = 'The local database is not open';
+      const reply: FromWorker | null =
+        msg.type === 'request'
+          ? {
+              type: 'response',
+              id: msg.id,
+              status: 503,
+              body: { error: { code: 'INTERNAL_ERROR', message: notOpen } },
+            }
+          : failureReply(msg, notOpen);
+      if (reply) post(reply);
       return;
     }
-    case 'export': {
-      // The whole file, read while nothing else runs in this Worker (consistent).
-      if (!pool) {
-        post({ type: 'exported', id: msg.id, error: 'No file storage here' });
+    switch (msg.type) {
+      case 'request': {
+        const res = await handle({ method: msg.method, path: msg.path, body: msg.body });
+        post({ type: 'response', id: msg.id, status: res.status, body: res.body });
+        if (msg.method !== 'GET' && res.status < 300) post({ type: 'changed' });
         return;
       }
-      const bytes = pool.exportFile(FILE);
-      post({ type: 'exported', id: msg.id, bytes }, [bytes.buffer]);
-      return;
-    }
-    case 'import': {
-      if (!pool) {
-        post({ type: 'imported', id: msg.id, error: 'No file storage here' });
+      case 'export': {
+        // The whole file, read while nothing else runs in this Worker (consistent).
+        if (!pool) {
+          post({ type: 'exported', id: msg.id, error: 'No file storage here' });
+          return;
+        }
+        const bytes = pool.exportFile(FILE);
+        post({ type: 'exported', id: msg.id, bytes }, [bytes.buffer]);
         return;
       }
-      let clean: Uint8Array;
-      try {
-        clean = prepareImport(msg.bytes);
-      } catch (error) {
-        // Nothing was touched.
-        post({ type: 'imported', id: msg.id, error: String(error) });
+      case 'import': {
+        if (!pool) {
+          post({ type: 'imported', id: msg.id, error: 'No file storage here' });
+          return;
+        }
+        let clean: Uint8Array;
+        try {
+          clean = prepareImport(msg.bytes);
+        } catch (error) {
+          // Nothing was touched.
+          post({ type: 'imported', id: msg.id, error: String(error) });
+          return;
+        }
+        const previous = pool.exportFile(FILE); // to put back if anything fails
+        try {
+          db.close();
+          await pool.importDb(FILE, clean);
+          open();
+          post({ type: 'imported', id: msg.id });
+          post({ type: 'changed' });
+        } catch (error) {
+          await pool.importDb(FILE, previous);
+          open();
+          post({ type: 'imported', id: msg.id, error: String(error) });
+        }
         return;
       }
-      const previous = pool.exportFile(FILE); // to put back if anything fails
-      try {
+      case 'close': {
+        // Before the page reloads: let the next page open the file at once.
         db.close();
-        await pool.importDb(FILE, clean);
-        open();
-        post({ type: 'imported', id: msg.id });
-        post({ type: 'changed' });
-      } catch (error) {
-        await pool.importDb(FILE, previous);
-        open();
-        post({ type: 'imported', id: msg.id, error: String(error) });
+        pool?.pauseVfs();
+        post({ type: 'closed', id: msg.id });
+        return;
       }
-      return;
+      case 'markdown': {
+        post({ type: 'markdownFiles', id: msg.id, files: markdownExport(repos) });
+        return;
+      }
     }
-    case 'close': {
-      // Before the page reloads: let the next page open the file at once.
-      db.close();
-      pool?.pauseVfs();
-      post({ type: 'closed', id: msg.id });
-      return;
-    }
-    case 'markdown': {
-      post({ type: 'markdownFiles', id: msg.id, files: markdownExport(repos) });
-      return;
-    }
+  } catch (error) {
+    // Every call gets an answer, or the page would wait for it forever.
+    console.error(error);
+    const reply = failureReply(msg, String(error));
+    if (reply) post(reply);
   }
 };

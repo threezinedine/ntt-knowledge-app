@@ -11,8 +11,9 @@ export function isNativeApp(): boolean {
 
 /**
  * Read-only mode: no control that changes data is shown. Set in the phone
- * app, or when the session is read-only. The server refuses writes from a
- * read-only session anyway; this keeps the UI from offering them.
+ * app. Its engine refuses writes anyway (only sync's connect, pull and
+ * disconnect go through); this keeps the UI from offering them. The hub
+ * can't tell devices apart, so this is enforced on the device only.
  */
 export const ReadOnlyContext = createContext(false);
 

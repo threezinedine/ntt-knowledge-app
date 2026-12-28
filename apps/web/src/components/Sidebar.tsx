@@ -9,6 +9,7 @@ import { useNodeContextMenu } from '../features/node/NodeContextMenu';
 import { NEW_NODE_STATE } from '../features/node/navState';
 import { useI18n } from '../i18n/context';
 import { useReadOnly } from '../features/readOnly';
+import { EmptyState } from '../features/sync/EmptyState';
 
 /** The search box's id, for the "Search Nodes" command. */
 export const SIDEBAR_SEARCH_ID = 'km-node-search';
@@ -96,9 +97,12 @@ export function NodeListPane() {
       <nav aria-label={t('sidebar.listLabel')} className="node-list">
         {nodes.isPending && <p className="muted">{t('common.loading')}</p>}
         {nodes.isError && <p className="error">{errorText(nodes.error)}</p>}
-        {nodes.data?.length === 0 && (
-          <p className="muted">{t(query ? 'sidebar.noMatch' : 'sidebar.empty')}</p>
-        )}
+        {nodes.data?.length === 0 &&
+          (query ? (
+            <p className="muted">{t('sidebar.noMatch')}</p>
+          ) : (
+            <EmptyState text="sidebar.empty" readOnlyText="sidebar.emptyReadOnly" />
+          ))}
         {nodes.data?.map((node) => (
           <NavLink
             key={node.id}

@@ -1,27 +1,24 @@
-import { gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
 import {
-  hubPairInputSchema,
+  HUB_APP,
   hubPushInputSchema,
   SNAPSHOT_FORMAT,
-  type HubPairResult,
+  type ApiErrorBody,
+  type HubConfig,
+  type HubHead,
   type HubVersion,
+  type HubVersionList,
   type LevelConfig,
   type Snapshot,
 } from '@km/core';
-import {
-  AppError,
-  canonicalSnapshotJson,
-  ConflictError,
-  ForbiddenError,
-  replaceWithSnapshot,
-  snapshotHash,
-  TooManyRequestsError,
-  UnauthorizedError,
-} from '@km/engine';
+import { AppError, ConflictError, replaceWithSnapshot } from '@km/engine';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { LoginGuard } from '../../auth/loginGuard.js';
+import { z } from 'zod';
 import { IN_MEMORY, openDatabase } from '../../db/database.js';
-import type { HubDevice, HubRepository } from '../../repositories/hubRepository.js';
+import { hashSnapshot } from '../../hash.js';
+import { compressSnapshot, type HubRepository } from '../../repositories/hubRepository.js';
+import { hostnameOf, LOOPBACK_HOSTS, type HostMatcher } from '../hostGuard.js';
 import { parse } from '../validation.js';
 
 export interface HubOptions {
@@ -29,91 +26,68 @@ export interface HubOptions {
   keepVersions: number;
 }
 
-/** Every hub route but pairing and the config; they authenticate with a device token. */
 export const HUB_ROUTE_PREFIX = '/api/hub/';
-const PAIR_ROUTE = '/api/hub/pair';
-const CONFIG_ROUTE = '/api/hub/config';
-/** Everything else under /api needs a device token (deny by default). */
-const PUBLIC_ROUTES = new Set(['/api/health', PAIR_ROUTE, CONFIG_ROUTE]);
 
 /** A pushed snapshot can be far larger than a normal request. */
 const PUSH_BODY_LIMIT = 256 * 1024 * 1024;
 
+/** Shown in the version history when a device doesn't name itself (an older app). */
+const UNKNOWN_DEVICE = 'Unknown device';
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+
+const versionParams = z.strictObject({ n: z.coerce.number().int().positive() });
+
 /**
  * The hub: the one server, keeping numbered versions of the whole graph for
  * the devices that sync with it (see @km/core sync.ts). The devices (web
- * app, phone app) keep their own copy and do all the work on it; they pair
- * once with the authenticator code and then send a bearer token.
+ * app, phone app) keep their own copy and do all the work on it. There is no
+ * sign-in: the hub is reached over the owner's Tailscale network, behind the
+ * host guard (hostGuard.ts) and the write rule below.
  */
 export function registerHubRoutes(
   app: FastifyInstance,
   hub: HubRepository,
-  options: HubOptions & { guard: LoginGuard | undefined; levelConfig: LevelConfig },
+  options: HubOptions & {
+    levelConfig: LevelConfig;
+    allowedHost: HostMatcher;
+    /** This machine's name: its own Tailscale page is `<short name>.<tailnet>.ts.net`. */
+    machineName: string;
+    publicUrl?: string;
+  },
 ): void {
-  const repos = { hub };
-  const devices = new WeakMap<FastifyRequest, HubDevice>();
-
-  // Deny by default, decided on the matched route like http/auth.ts.
-  app.addHook('onRequest', (request, _reply, done) => {
+  const ownNames = ownPageNames(options.machineName, options.publicUrl);
+  // Cross-site writes: a hub write must be JSON (not CORS-safelisted, so a
+  // foreign page would need a preflight the hub never answers): that is the
+  // real barrier. As defence in depth, a browser's Origin, when sent, must be
+  // the hub's own page (see originAllowed).
+  app.addHook('onRequest', async (request, reply) => {
     const route = request.routeOptions.url;
-    // Unmatched requests fall through to the 404 handler; outside /api is the web app.
-    if (route === undefined || !route.startsWith('/api') || PUBLIC_ROUTES.has(route)) {
-      done();
+    if (route === undefined || !route.startsWith(HUB_ROUTE_PREFIX)) return;
+    if (request.method === 'GET' || request.method === 'HEAD') return;
+    const origin = request.headers.origin;
+    if (
+      origin !== undefined &&
+      !originAllowed(origin, request.headers.host, options.allowedHost, ownNames)
+    ) {
+      await reply.status(403).send(errorBody('FORBIDDEN', `Origin "${origin}" may not write here`));
       return;
     }
-    const header = request.headers.authorization ?? '';
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const device = token ? repos.hub.findDevice(token) : undefined;
-    if (!device) {
-      done(new UnauthorizedError('HUB_DENIED', 'Unknown device token: pair this device again'));
-      return;
+    const type = (request.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase();
+    if (type !== 'application/json') {
+      await reply
+        .status(415)
+        .send(errorBody('UNSUPPORTED_MEDIA_TYPE', 'Hub writes must be application/json'));
     }
-    devices.set(request, device);
-    done();
-  });
-  const deviceOf = (request: FastifyRequest): HubDevice => {
-    const device = devices.get(request);
-    if (!device) throw new UnauthorizedError('HUB_DENIED');
-    return device;
-  };
-
-  app.post(PAIR_ROUTE, (request, reply) => {
-    const input = parse(hubPairInputSchema, request.body);
-    // With sign-in off (KM_AUTH=off) anyone who reaches the hub may pair.
-    if (options.guard) {
-      // No code at all isn't a guess: it mustn't spend the owner's wrong-code budget.
-      if (input.code === '') throw new UnauthorizedError('CODE_INVALID', 'The hub needs a code');
-      const result = options.guard.check(input.code);
-      if (!result.ok) {
-        if (result.reason === 'locked') {
-          void reply.header('Retry-After', Math.ceil(result.retryAfterMs / 1000));
-          throw new TooManyRequestsError('LOCKED_OUT', 'Too many wrong codes', result.retryAfterMs);
-        }
-        throw new UnauthorizedError(
-          result.reason === 'reused' ? 'CODE_USED' : 'CODE_INVALID',
-          'Wrong or expired code',
-        );
-      }
-    }
-    const token = repos.hub.pair(input.name, input.readOnly);
-    request.log.info({ device: input.name, readOnly: input.readOnly }, 'Hub: device paired');
-    return reply.status(201).send({ token } satisfies HubPairResult);
   });
 
-  // Disconnecting: the device asks the hub to forget its token.
-  app.delete('/api/hub/devices/self', (request, reply) => {
-    repos.hub.revoke(deviceOf(request).id);
-    return reply.status(204).send();
-  });
+  const identity = { app: HUB_APP, snapshotFormat: SNAPSHOT_FORMAT } as const;
 
-  app.get('/api/hub/head', (request) => {
-    deviceOf(request);
-    return { head: repos.hub.head() };
-  });
+  app.get('/api/hub/head', (): HubHead => ({ ...identity, head: hub.head() }));
 
-  app.get('/api/hub/latest', (request, reply) => {
-    deviceOf(request);
-    const latest = repos.hub.latest();
+  app.get('/api/hub/latest', async (request, reply) => {
+    const latest = await hub.snapshot();
     if (!latest)
       throw new AppError(404, 'NOT_FOUND', 'The hub has no version yet', undefined, 'HUB_EMPTY');
     // The stored text is already canonical JSON: splice it in rather than re-encode it.
@@ -121,12 +95,38 @@ export function registerHubRoutes(
     return sendJson(request, reply, body);
   });
 
-  // The level table, so EXP counts the same on every device. Public: it holds no data.
-  app.get(CONFIG_ROUTE, () => ({ levelConfig: options.levelConfig }));
+  // The history: what each kept version is, without the data.
+  app.get('/api/hub/versions', (): HubVersionList => ({ versions: hub.versions() }));
 
-  app.post('/api/hub/versions', { bodyLimit: PUSH_BODY_LIMIT }, (request, reply) => {
-    const device = deviceOf(request);
-    if (device.readOnly) throw new ForbiddenError('READ_ONLY', 'This device can only pull');
+  // One kept version's snapshot (the JSON alone; its hash is in the list above).
+  app.get('/api/hub/versions/:n', async (request, reply) => {
+    const { n } = parse(versionParams, request.params);
+    const found = hub.stored(n);
+    if (!found) {
+      throw new AppError(
+        404,
+        'NOT_FOUND',
+        `The hub doesn't keep version ${String(n)}`,
+        undefined,
+        'HUB_VERSION_GONE',
+      );
+    }
+    void reply.type('application/json; charset=utf-8');
+    // Stored gzipped: send those bytes as they are to a client that takes gzip.
+    if (acceptsGzip(request)) {
+      return reply.header('content-encoding', 'gzip').send(Buffer.from(found.gzipped));
+    }
+    return reply.send(await gunzipAsync(found.gzipped));
+  });
+
+  // The level table, so EXP counts the same on every device.
+  app.get('/api/hub/config', (): HubConfig => ({
+    ...identity,
+    levelConfig: options.levelConfig,
+    ...(options.publicUrl !== undefined ? { publicUrl: options.publicUrl } : {}),
+  }));
+
+  app.post('/api/hub/versions', { bodyLimit: PUSH_BODY_LIMIT }, async (request, reply) => {
     const raw = request.body as { snapshot?: { format?: unknown } } | undefined;
     if (raw?.snapshot?.format !== undefined && raw.snapshot.format !== SNAPSHOT_FORMAT) {
       throw new AppError(
@@ -138,11 +138,22 @@ export function registerHubRoutes(
       );
     }
     const input = parse(hubPushInputSchema, request.body);
-    const json = canonicalSnapshotJson(input.snapshot);
-    const hash = snapshotHash(json);
+    const { json, hash } = hashSnapshot(input.snapshot);
+    // A retry of the newest version: answered before the costly checks below
+    // (the same data was already checked when it was kept).
+    const known = hub.head();
+    if (known?.hash === hash) return reply.status(200).send(known);
     checkImportable(input.snapshot);
+    // Compress before looking at the head: from that look to the insert,
+    // nothing may await (another push could slip in between).
+    const gzipped = await compressSnapshot(json);
 
-    const head = repos.hub.head();
+    const head = hub.head();
+    // The same data as the newest version: nothing new to keep, and no
+    // conflict either (a retry after a lost answer, or two devices with the
+    // same data). Answered before the base check, so the retry succeeds.
+    // Checked again here: another push may have landed while compressing.
+    if (head?.hash === hash) return reply.status(200).send(head);
     const onHead =
       head !== null &&
       head.version === input.baseVersion &&
@@ -154,23 +165,82 @@ export function registerHubRoutes(
         { head },
       );
     }
-    // The same data as the newest version: nothing new to keep.
-    if (head?.hash === hash) return reply.status(200).send(head);
-    const version: HubVersion = repos.hub.add(
-      { hash, json, baseVersion: input.baseVersion, device },
+    const deviceName = input.deviceName ?? UNKNOWN_DEVICE;
+    const version: HubVersion = hub.add(
+      { hash, json, gzipped, baseVersion: input.baseVersion, deviceName },
       options.keepVersions,
     );
-    request.log.info({ version: version.version, device: device.name }, 'Hub: new version');
+    request.log.info({ version: version.version, device: deviceName }, 'Hub: new version');
     return reply.status(201).send(version);
   });
 }
 
+function errorBody(code: ApiErrorBody['error']['code'], message: string): ApiErrorBody {
+  return { error: { code, message } };
+}
+
+/** The hub's own page names, besides the request's Host: KM_PUBLIC_URL's, and this machine's Tailscale name. */
+interface OwnPageNames {
+  publicHost: string | null;
+  machineShort: string;
+}
+
+function ownPageNames(machineName: string, publicUrl: string | undefined): OwnPageNames {
+  let publicHost: string | null = null;
+  if (publicUrl !== undefined) {
+    try {
+      publicHost = hostnameOf(new URL(publicUrl).host);
+    } catch {
+      publicHost = null;
+    }
+  }
+  const machine = machineName.trim().toLowerCase();
+  return { publicHost, machineShort: machine.split('.')[0] ?? machine };
+}
+
+/**
+ * A browser's Origin must be the hub's own page: the same hostname as the
+ * request's Host (the port may differ, e.g. the Vite dev server). When Host is
+ * loopback (a local proxy forwarding to 127.0.0.1), the Origin must be
+ * loopback too, or the hub's own name: KM_PUBLIC_URL's host, or this
+ * machine's Tailscale name (`<machine>.<tailnet>.ts.net`). Never any other
+ * `*.ts.net` page (someone else's Funnel site).
+ */
+function originAllowed(
+  origin: string,
+  hostHeader: string | undefined,
+  allowedHost: HostMatcher,
+  own: OwnPageNames,
+): boolean {
+  let from: string;
+  try {
+    from = hostnameOf(new URL(origin).host);
+  } catch {
+    return false; // "null" (a sandboxed page, a file) or garbage
+  }
+  if (from === '' || !allowedHost(from)) return false;
+  const to = hostnameOf(hostHeader ?? '');
+  if (from === to) return true;
+  const loopback = (name: string) => (LOOPBACK_HOSTS as readonly string[]).includes(name);
+  if (!loopback(to)) return false;
+  if (loopback(from) || from === own.publicHost) return true;
+  return (
+    own.machineShort !== '' && from.endsWith('.ts.net') && from.split('.')[0] === own.machineShort
+  );
+}
+
+const acceptsGzip = (request: FastifyRequest): boolean =>
+  /\bgzip\b/.test(request.headers['accept-encoding'] ?? '');
+
 /** JSON text, gzipped when the client accepts it (snapshots compress well). */
-function sendJson(request: FastifyRequest, reply: FastifyReply, body: string): FastifyReply {
+async function sendJson(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  body: string,
+): Promise<FastifyReply> {
   void reply.type('application/json; charset=utf-8');
-  const accepts = request.headers['accept-encoding'] ?? '';
-  if (/\bgzip\b/.test(accepts)) {
-    return reply.header('content-encoding', 'gzip').send(gzipSync(body));
+  if (acceptsGzip(request)) {
+    return reply.header('content-encoding', 'gzip').send(await gzipAsync(body));
   }
   return reply.send(body);
 }

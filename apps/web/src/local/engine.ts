@@ -1,4 +1,5 @@
 import { isNativeApp } from '../features/readOnly';
+import { createWorkerChannel, type WorkerChannel, type WorkerLike } from './channel';
 import type { FetchInit, FetchResult, FromWorker, Storage, ToWorker } from './protocol';
 
 /**
@@ -8,13 +9,26 @@ import type { FetchInit, FetchResult, FromWorker, Storage, ToWorker } from './pr
  * engine through api/client.ts.
  */
 
-let worker: Worker | null = null;
+let channel: WorkerChannel | null = null;
 let readyPromise: Promise<Storage> | null = null;
-let seq = 0;
 let storageNow: Storage | null = null;
-const pending = new Map<number, (m: FromWorker) => void>();
-const failures = new Map<number, (e: Error) => void>();
 const changeListeners = new Set<() => void>();
+let engineDead = false;
+const deadListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` once the Worker dies, even after it was ready (the browser
+ * killed it): every call fails from then on, so the app should offer a reload.
+ * Called at once if it is dead already.
+ */
+export function onEngineDead(listener: () => void): () => void {
+  if (engineDead) {
+    listener();
+    return () => undefined;
+  }
+  deadListeners.add(listener);
+  return () => deadListeners.delete(listener);
+}
 
 function suggestedName(): string {
   if (isNativeApp()) return 'Phone';
@@ -69,70 +83,52 @@ async function runFetch(url: string, init: FetchInit): Promise<FetchResult> {
 
 function start(): Promise<Storage> {
   if (readyPromise) return readyPromise;
-  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-  const w = worker;
+  const worker = new Worker(new URL('./worker.ts', import.meta.url), {
+    type: 'module',
+  }) as unknown as WorkerLike;
   readyPromise = new Promise<Storage>((resolve) => {
-    // The Worker died (it failed to load, or the browser killed it): nothing it
-    // owed will come; fail it all instead of waiting forever.
-    w.onerror = (event) => {
-      event.preventDefault();
-      resolve('failed');
-      for (const reject of failures.values()) reject(new Error('The local database stopped'));
-      pending.clear();
-      failures.clear();
-    };
-    w.onmessage = (event: MessageEvent<FromWorker>) => {
-      const msg = event.data;
-      switch (msg.type) {
-        case 'ready':
-          storageNow = msg.storage;
-          resolve(msg.storage);
-          return;
-        case 'fetch':
-          void runFetch(msg.url, msg.init).then((result) => {
-            send({ type: 'fetchResult', id: msg.id, result });
-          });
-          return;
-        case 'changed':
-          wroteSomething = true;
-          for (const l of changeListeners) l();
-          return;
-        default:
-          pending.get(msg.id)?.(msg);
-          pending.delete(msg.id);
-          failures.delete(msg.id);
-      }
-    };
+    const ch = createWorkerChannel(worker, {
+      onMessage: (msg) => {
+        switch (msg.type) {
+          case 'ready':
+            storageNow = msg.storage;
+            resolve(msg.storage);
+            return;
+          case 'fetch':
+            void runFetch(msg.url, msg.init).then((result) => {
+              ch.send({ type: 'fetchResult', id: msg.id, result });
+            });
+            return;
+          case 'changed':
+            wroteSomething = true;
+            for (const l of changeListeners) l();
+            return;
+        }
+      },
+      // The Worker died (it failed to load, or the browser killed it): nothing
+      // it owed will come, and the channel fails every call from now on.
+      onDead: () => {
+        resolve('failed');
+        engineDead = true;
+        for (const l of deadListeners) l();
+      },
+    });
+    channel = ch;
+    ch.send({ type: 'init', readOnly: isNativeApp(), suggestedName: suggestedName() });
   });
-  send({ type: 'init', readOnly: isNativeApp(), suggestedName: suggestedName() });
   // Ask the browser to keep this site's storage (no eviction under pressure).
-  void navigator.storage.persist().catch(() => false);
+  // Missing outside a secure context (plain http on another machine).
+  void (navigator.storage as Partial<StorageManager> | undefined)?.persist?.().catch(() => false);
   return readyPromise;
 }
 
-function send(message: ToWorker, transfer: Transferable[] = []): void {
-  worker?.postMessage(message, transfer);
-}
-
-function call<T extends FromWorker>(
+async function call<T extends Exclude<FromWorker, { type: 'ready' | 'fetch' | 'changed' }>>(
   make: (id: number) => ToWorker,
   transfer: Transferable[] = [],
 ): Promise<T> {
-  return start().then(
-    (storage) =>
-      new Promise<T>((resolve, reject) => {
-        if (storage === 'failed') {
-          reject(new Error('The local database is not open'));
-          return;
-        }
-        const id = ++seq;
-        pending.set(id, (m) => {
-          resolve(m as T);
-        });
-        failures.set(id, reject);
-        send(make(id), transfer);
-      }),
-  );
+  const storage = await start();
+  if (storage === 'failed' || !channel) throw new Error('The local database is not open');
+  return channel.call<T>(make, transfer);
 }
 
 /** Where this device's copy lives (see Storage). */
@@ -180,6 +176,7 @@ export async function markdownFiles(): Promise<{ name: string; content: string }
     type: 'markdown',
     id,
   }));
+  if (res.error !== undefined) throw new Error(res.error);
   return res.files;
 }
 
@@ -193,7 +190,16 @@ export function onBeforeReload(fn: () => Promise<void>): void {
   beforeReload.add(fn);
 }
 
+/**
+ * True once reloadAfterClosing has started: the reload is on purpose (the
+ * copy was just replaced by a pull or restore), so "Leave site?" must not ask.
+ * The Worker is closing, so staying on this page would leave it broken.
+ */
+let reloading = false;
+export const isReloading = (): boolean => reloading;
+
 export async function reloadAfterClosing(): Promise<void> {
+  reloading = true;
   try {
     for (const fn of beforeReload) await fn().catch(() => undefined);
     await Promise.race([

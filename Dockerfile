@@ -38,7 +38,8 @@ VOLUME /data
 ENV KM_HOST=0.0.0.0 \
     KM_PORT=4317 \
     KM_DB_PATH=/data/km.sqlite \
-    KM_STATIC_DIR=/app/apps/web/dist
+    KM_STATIC_DIR=/app/apps/web/dist \
+    KM_IN_DOCKER=1
 
 USER node
 EXPOSE 4317

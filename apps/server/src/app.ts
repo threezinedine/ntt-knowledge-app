@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
+import { hostname } from 'node:os';
 import fastifyStatic from '@fastify/static';
 import { DEFAULT_LEVEL_CONFIG, newId, type LevelConfig } from '@km/core';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Database } from './db/database.js';
-import { createLoginGuard, type AuthOptions } from './http/auth.js';
 import { registerErrorHandler } from './http/errorHandler.js';
-import { registerHostGuard } from './http/hostGuard.js';
+import { createHostMatcher, registerHostGuard } from './http/hostGuard.js';
 import { registerHubRoutes, type HubOptions } from './http/routes/hubRoutes.js';
 import { createHubRepository } from './repositories/hubRepository.js';
 
@@ -14,14 +14,19 @@ export interface AppOptions {
   /** Built web app to serve (SPA). Omit in dev, where Vite serves the UI. */
   staticDir?: string | undefined;
   logger?: FastifyServerOptions['logger'];
-  /** Hostnames accepted in `Host` besides loopback (e.g. the PC's LAN IP). */
+  /**
+   * Hostnames accepted in `Host` besides the built-in ones (loopback, IP
+   * addresses, `*.ts.net`, this machine's name); `*.example.lan` matches subdomains.
+   */
   allowedHosts?: readonly string[];
+  /** This machine's name (default: os.hostname()); tests pin it. */
+  machineName?: string;
   now?: () => number;
   newId?: () => string;
   /** EXP/level table (from the operator's config file), handed to every device. */
   levelConfig?: LevelConfig;
-  /** Pairing needs the authenticator code. Omitted = KM_AUTH=off (and most tests). */
-  auth?: AuthOptions | undefined;
+  /** The address browsers should use (KM_PUBLIC_URL), shown on insecure addresses. */
+  publicUrl?: string | undefined;
   hub?: HubOptions;
 }
 
@@ -33,14 +38,18 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 5 * 1024 * 1024 });
   const now = options.now ?? Date.now;
   const hub = createHubRepository({ db: options.db, now, newId: options.newId ?? newId });
+  const machineName = options.machineName ?? hostname();
+  const allowedHost = createHostMatcher(options.allowedHosts ?? [], machineName);
 
   registerErrorHandler(app);
-  registerHostGuard(app, options.allowedHosts ?? []);
+  registerHostGuard(app, allowedHost);
   app.get('/api/health', () => ({ ok: true }));
   registerHubRoutes(app, hub, {
     keepVersions: options.hub?.keepVersions ?? 100,
-    guard: createLoginGuard(options.auth, now),
     levelConfig: options.levelConfig ?? DEFAULT_LEVEL_CONFIG,
+    allowedHost,
+    machineName,
+    ...(options.publicUrl !== undefined ? { publicUrl: options.publicUrl } : {}),
   });
 
   if (options.staticDir !== undefined && existsSync(options.staticDir)) {

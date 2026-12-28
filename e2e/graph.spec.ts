@@ -12,9 +12,19 @@ test.describe('graph editor', () => {
     expect(graph.nodes.find((n) => n.title === 'Fresh idea')?.position).not.toBeNull();
   });
 
+  test('the parked 3D view is not offered', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('form', { name: 'New node' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Graph view' })).toHaveCount(0);
+  });
+
   test('on a narrow screen the new-node form stays clear of the top-right controls', async ({
     page,
   }) => {
+    // The 2D | 3D switch only shows with the experimental flag.
+    await page.addInitScript(() => {
+      localStorage.setItem('km.experimental3d', '1');
+    });
     await page.setViewportSize({ width: 360, height: 740 });
     await page.goto('/');
     const form = await page.getByRole('form', { name: 'New node' }).boundingBox();
@@ -162,6 +172,23 @@ test.describe('graph editor', () => {
     const node = await api.createNode({ title: 'Open me', position: { x: 0, y: 0 } });
     await page.goto('/');
     await page.locator('.react-flow__node', { hasText: 'Open me' }).dblclick();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}$`));
+  });
+
+  test('a single click only selects on an editable device; Enter opens', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Keyboard; covered on desktop.');
+    const node = await api.createNode({ title: 'Keyed', position: { x: 0, y: 0 } });
+    await api.createNode({ title: 'Beside', position: { x: 300, y: 0 } });
+    await page.goto('/');
+    const dot = page.getByLabel('Keyed, note, links: 0');
+    await dot.click();
+    await expect(page).toHaveURL(/\/$/);
+    await dot.focus();
+    await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}$`));
   });
 });

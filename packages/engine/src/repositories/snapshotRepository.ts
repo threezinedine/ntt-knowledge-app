@@ -46,8 +46,16 @@ export function canonicalSnapshotJson(snapshot: Snapshot): string {
   return JSON.stringify({ format: snapshot.format, tables });
 }
 
-export function snapshotHash(canonicalJson: string): string {
-  return sha256Hex(canonicalJson);
+/** SHA-256 (hex) of a snapshot's canonical JSON, as hashed by any implementation. */
+export type Sha256Hex = (text: string) => string;
+
+/**
+ * The snapshot's hash. The engine's own pure-JS SHA-256 by default (no
+ * `node:` imports here); the hub passes node:crypto's, which is far faster
+ * on big snapshots and gives the same hex (sha256.test.ts checks).
+ */
+export function snapshotHash(canonicalJson: string, sha256: Sha256Hex = sha256Hex): string {
+  return sha256(canonicalJson);
 }
 
 /** No rows at all: a new, untouched database. */
@@ -56,20 +64,21 @@ export function isEmptySnapshot(snapshot: Snapshot): boolean {
 }
 
 /**
- * A cheap stand-in for the snapshot's hash: row count and sum of updated_at
- * per table. Every write bumps a row's updated_at strictly upward (or adds or
- * tombstones rows; nothing deletes them), so any change moves it. Only a
- * replace deletes rows, and the caller forgets its cache after one. Two
- * writes to one row in the same millisecond can slip past it; that only
- * delays the status display (push and pull always read the data itself).
+ * A cheap stand-in for the snapshot's hash: row count, tombstone count and
+ * sum of updated_at per table. Every write bumps a row's updated_at strictly
+ * upward (`MAX(updated_at + 1, now)`, so even two writes to one row in the
+ * same millisecond move it), adds rows or tombstones them (nothing deletes
+ * them), so any change moves it. Only a replace deletes rows, and the caller
+ * forgets its cache after one. Device-local: never part of a snapshot or its
+ * hash, so changing it leaves every stored version as it was.
  */
 export function snapshotFingerprint(db: Database): string {
   return SNAPSHOT_TABLES.map((table) => {
-    const row = db.prepare(`SELECT COUNT(*) AS n, TOTAL(updated_at) AS s FROM ${table}`).get() as {
-      n: number;
-      s: number;
-    };
-    return `${String(row.n)}:${String(row.s)}`;
+    const tombstones = 'deleted_at' in snapshotRowSchemas[table].shape ? 'COUNT(deleted_at)' : '0';
+    const row = db
+      .prepare(`SELECT COUNT(*) AS n, ${tombstones} AS d, TOTAL(updated_at) AS s FROM ${table}`)
+      .get() as { n: number; d: number; s: number };
+    return `${String(row.n)}:${String(row.d)}:${String(row.s)}`;
   }).join('|');
 }
 

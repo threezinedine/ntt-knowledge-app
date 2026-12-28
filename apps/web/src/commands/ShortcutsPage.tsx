@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { experimental3d } from '../features/graph/experimental3d';
 import { useI18n } from '../i18n/context';
 import { COMMAND_LIST, COMMAND_BY_ID, type CommandId, type CommandSpec } from './catalog';
 import { suspendKeybindings } from './dispatch';
@@ -35,7 +36,10 @@ export function ShortcutsPage() {
   };
 
   const label = (c: CommandSpec) => `${t(c.category)}: ${t(c.title)}`;
+  const [show3d] = useState(experimental3d);
   const rows = COMMAND_LIST.filter((c) => {
+    // The parked 3D graph's toggle does nothing where the 3D view is hidden.
+    if (c.id === 'km.graph.toggle3d' && !show3d) return false;
     if (search.trim() === '') return true;
     const keysText = (bindings.get(c.id) ?? []).map((k) => formatBinding(k)).join(' ');
     return fuzzyMatch(search, label(c)) !== null || fold(keysText).includes(fold(search.trim()));

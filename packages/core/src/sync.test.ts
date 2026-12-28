@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { hubIsNewer, syncState, type HubVersion, type SyncStatus } from './sync.js';
+import {
+  hubIsNewer,
+  hubUrlSchema,
+  normalizeHubUrl,
+  syncState,
+  type HubVersion,
+  type SyncStatus,
+} from './sync.js';
 
 const v = (version: number, hash = `h${String(version)}`): HubVersion => ({
   version,
@@ -41,5 +48,33 @@ describe('syncState', () => {
 
   it('offline knows nothing newer', () => {
     expect(hubIsNewer(linked({ problem: 'HUB_UNREACHABLE', hub: v(5) }))).toBe(false);
+  });
+});
+
+describe('normalizeHubUrl', () => {
+  it.each([
+    ['km-pc.tail1234.ts.net', 'https://km-pc.tail1234.ts.net'],
+    ['  KM-PC.tail1234.ts.net/ ', 'https://KM-PC.tail1234.ts.net/'],
+    ['100.101.102.103', 'http://100.101.102.103:4317'],
+    ['100.101.102.103:8080', 'http://100.101.102.103:8080'],
+    ['100.101.102.103/km', 'http://100.101.102.103:4317/km'],
+    ['https://km-pc.tail1234.ts.net', 'https://km-pc.tail1234.ts.net'],
+    ['http://192.168.1.20:4317', 'http://192.168.1.20:4317'],
+  ])('%s → %s', (input, url) => {
+    expect(normalizeHubUrl(input)).toEqual({ ok: true, url });
+  });
+
+  it.each(['', '   ', 'my-pc', 'my-pc:4317', 'example.com', '300.1.1.1', 'ts.net'])(
+    'asks for a scheme: %j',
+    (input) => {
+      expect(normalizeHubUrl(input)).toEqual({ ok: false });
+    },
+  );
+
+  it('its results pass the hub address schema', () => {
+    for (const input of ['km-pc.tail1234.ts.net', '100.101.102.103']) {
+      const result = normalizeHubUrl(input);
+      expect(result.ok && hubUrlSchema.safeParse(result.url).success).toBe(true);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import type { GraphNode } from '@km/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useWhySessions } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
 import { useCommandTooltip } from '../../commands/useCommandTooltip';
@@ -8,6 +9,7 @@ import { useI18n } from '../../i18n/context';
 import { PROMPT_LANGUAGES, type PromptLanguage } from './prompt';
 import { useCopyWhysPrompt, usePromptLanguage } from './useWhysPrompt';
 import { WhysDialog } from './WhysDialog';
+import { wantsWhys } from './openWhys';
 
 /**
  * Side panel of a node: how many 5 Whys sessions it has, the way in, and a
@@ -17,7 +19,14 @@ import { WhysDialog } from './WhysDialog';
 export function WhysPanel({ node }: { node: GraphNode }) {
   const { t } = useI18n();
   const sessions = useWhySessions(node.id);
-  const [open, setOpenState] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  // Arriving from the review's "Start 5 Whys": open straight away.
+  const [open, setOpenState] = useState(() => wantsWhys(location.state));
+  useEffect(() => {
+    // Once: a reload or Back to this page doesn't open it again.
+    if (wantsWhys(location.state)) void navigate(location, { replace: true, state: null });
+  }, [location, navigate]);
   // The prompt quotes the saved notes: save what is still being typed first.
   const setOpen = (value: boolean) => {
     if (value) void flushAllAutosaves();

@@ -38,6 +38,28 @@ describe('toFlowNodes', () => {
     expect(nodes.map((n) => n.data.radius)).toEqual([3, 3]);
   });
 
+  it('counts links and names each dot when asked', () => {
+    const edges: Edge[] = [
+      { id: 'e1', fromId: 'a', toId: 'b', name: 'KNOWS', props: {}, createdAt: 0, updatedAt: 0 },
+    ];
+    const nodes = toFlowNodes(
+      [summary('a'), summary('b'), summary('c')],
+      edges,
+      [],
+      DEFAULT_SIZES,
+      false,
+      undefined,
+      (d) => `${d.label}, ${d.nodeType}, links: ${String(d.links)}`,
+    );
+    expect(nodes.map((n) => n.data.links)).toEqual([1, 1, 0]);
+    expect(nodes.map((n) => n.ariaLabel)).toEqual([
+      'A, note, links: 1',
+      'B, note, links: 1',
+      'C, note, links: 0',
+    ]);
+    expect(toFlowNodes([summary('a')], [], [])[0]?.ariaLabel).toBeUndefined();
+  });
+
   it('keeps selection across refetches', () => {
     const prev = toFlowNodes([summary('a'), summary('b')], [], []).map((n): KmFlowNode =>
       n.id === 'b' ? { ...n, selected: true } : n,

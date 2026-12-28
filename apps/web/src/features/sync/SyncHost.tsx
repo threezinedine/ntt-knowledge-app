@@ -1,21 +1,18 @@
-import { syncState, type SyncState, type SyncStatus } from '@km/core';
+import type { SyncState } from '@km/core';
 import { useEffect } from 'react';
-import { PULLED_NOTE_KEY, useSyncStatus } from '../../api/queries';
+import { useNavigate } from 'react-router';
+import { PULLED_NOTE_KEY, RESTORED_NOTE_KEY, useSyncStatus } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
 import { SyncIcon } from '../../components/icons';
 import { showToast } from '../../components/toast';
+import { useNarrowScreen } from '../../hooks/narrowScreen';
 import { useI18n } from '../../i18n/context';
-import { hasWritten, memoryOnly } from '../../local/engine';
+import { hasWritten, isReloading, memoryOnly } from '../../local/engine';
 import { isNativeApp, useReadOnly } from '../readOnly';
+import type { ServerPageState } from './ServerPage';
 import { SyncDialog } from './SyncDialog';
-import { dismissSyncWarning, openSyncDialog, useSyncUi } from './syncStore';
-
-/** The version a state is about: the hub's when it is ahead, else this device's. */
-function versionOf(status: SyncStatus, state: SyncState): number | null {
-  if (!status.connected) return null;
-  if (state === 'behind' || state === 'diverged') return status.hub?.version ?? null;
-  return status.synced?.version ?? null;
-}
+import { describeSync } from './stateLabel';
+import { dismissSyncWarning, openSyncDialog, useSyncUi, type SyncAction } from './syncStore';
 
 const SHORT: Record<SyncState, string> = {
   off: '',
@@ -27,34 +24,51 @@ const SHORT: Record<SyncState, string> = {
   diverged: '⚠',
 };
 
-/** The title bar's sync button: where this device stands, and the way into the Sync dialog. */
+/**
+ * Opens Sync: the dialog, or in the phone app its Server tab (the phone
+ * syncs there, not in a dialog over the graph).
+ */
+export function useOpenSync(): (action?: SyncAction | null) => void {
+  const navigate = useNavigate();
+  return (action = null) => {
+    if (!isNativeApp()) {
+      openSyncDialog(action);
+      return;
+    }
+    const state: ServerPageState = action === null ? {} : { syncAction: action };
+    void navigate('/server', { state });
+  };
+}
+
+/** The title bar's sync button: where this device stands, and the way into Sync. */
 export function SyncIndicator() {
   const { t } = useI18n();
+  const openSync = useOpenSync();
   const status = useSyncStatus();
+  // Wide screens have room for a word; the phone's title bar keeps the symbols.
+  const narrow = useNarrowScreen();
   if (!status.data) return null;
-  const state = syncState(status.data);
-  const version = versionOf(status.data, state);
-  const label =
-    state === 'changes' && version === null
-      ? t('sync.state.changesNew')
-      : t(`sync.state.${state}`, { version: version ?? '' });
+  const { state, version, label } = describeSync(t, status.data);
   return (
     <button
       type="button"
-      className={`sync-indicator sync-${state}`}
+      className={`sync-indicator sync-${state}${narrow ? '' : ' sync-indicator-wide'}`}
       aria-label={label}
       title={label}
       onClick={() => {
-        openSyncDialog();
+        openSync();
       }}
     >
       <SyncIcon size={14} />
+      {!narrow && state !== 'off' && <span className="sync-dot" aria-hidden="true" />}
       <span className="sync-indicator-text" aria-hidden="true">
         {state === 'off'
           ? t('sync.title')
           : state === 'offline'
             ? t('sync.offline')
-            : `${version === null ? '' : `v${String(version)} `}${SHORT[state]}`}
+            : narrow
+              ? `${version === null ? '' : `v${String(version)} `}${SHORT[state]}`
+              : t(`sync.short.${state}`)}
       </span>
     </button>
   );
@@ -75,32 +89,36 @@ export function SyncHost() {
   const canSync = useCanSync();
   const pullOnly = isNativeApp();
   const ui = useSyncUi();
+  const openSync = useOpenSync();
   useCommandHandler(
     'km.sync.open',
     () => {
-      openSyncDialog();
+      openSync();
     },
     canSync,
   );
   useCommandHandler(
     'km.sync.push',
     () => {
-      openSyncDialog('push');
+      openSync('push');
     },
     canSync && !pullOnly,
   );
   useCommandHandler(
     'km.sync.pull',
     () => {
-      openSyncDialog('pull');
+      openSync('pull');
     },
     canSync,
   );
 
   const status = useSyncStatus(canSync);
-  const unpushed = status.data?.connected === true && status.data.localChanged;
+  // The phone's copy is never edited: nothing of its own to lose.
+  const unpushed = !pullOnly && status.data?.connected === true && status.data.localChanged;
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
+      // A pull or restore reloads on purpose, its copy already replaced.
+      if (isReloading()) return;
       // In memory-only mode (a private window) everything is lost on close.
       if (unpushed || (memoryOnly() && hasWritten())) e.preventDefault();
     };
@@ -112,13 +130,17 @@ export function SyncHost() {
 
   useEffect(() => {
     let version: string | null = null;
+    let restored: string | null = null;
     try {
       version = sessionStorage.getItem(PULLED_NOTE_KEY);
       sessionStorage.removeItem(PULLED_NOTE_KEY);
+      restored = sessionStorage.getItem(RESTORED_NOTE_KEY);
+      sessionStorage.removeItem(RESTORED_NOTE_KEY);
     } catch {
       // No note.
     }
     if (version !== null) showToast(t('sync.pulled', { version }));
+    if (restored !== null) showToast(t('sync.restored', { version: restored }));
   }, [t]);
 
   if (!canSync) return null;
@@ -135,7 +157,7 @@ export function SyncHost() {
             <button
               type="button"
               onClick={() => {
-                openSyncDialog();
+                openSync();
               }}
             >
               {t('sync.warningOpen')}

@@ -1,11 +1,15 @@
-import type {
-  ApiErrorBody,
-  ApiErrorReason,
-  HubLatest,
-  HubPairInput,
-  HubPairResult,
-  HubPushInput,
-  HubVersion,
+import {
+  HUB_APP,
+  SNAPSHOT_FORMAT,
+  type ApiErrorBody,
+  type ApiErrorReason,
+  type HubConfig,
+  type HubHead,
+  type HubLatest,
+  type HubPushInput,
+  type HubVersion,
+  type HubVersionInfo,
+  type HubVersionList,
 } from '@km/core';
 import { AppError, ConflictError } from '../errors.js';
 
@@ -15,31 +19,31 @@ const HEAD_TIMEOUT_MS = 5_000;
 const TRANSFER_TIMEOUT_MS = 120_000;
 
 /**
- * Talks to the hub from this device's engine. Every failure becomes an
- * AppError the web app can show: never a 401 (that would look like this
- * server's own sign-in ending), so the hub's refusals are 502s with the
- * hub's reason.
+ * Talks to the hub from this device's engine. The hub has no sign-in (it is
+ * reached over the owner's Tailscale network), so requests carry no
+ * credentials. Every failure becomes an AppError the web app can show, as a
+ * 502 with a reason: HUB_UNREACHABLE (no answer), HUB_NOT_ENABLED (not a
+ * Knowledge Manager hub), HUB_INCOMPATIBLE (another snapshot format),
+ * HUB_HOST_REFUSED (its host guard), HUB_FUNNEL (reached through Tailscale
+ * Funnel), HUB_VERSION_GONE (a version it no longer keeps), HUB_ERROR (the
+ * hub's own server error), HUB_DENIED (an older hub
+ * that still asks for sign-in). Never a 401: that would look like the device's own failure.
  */
 export class HubClient {
   constructor(
     private readonly baseUrl: string,
-    private readonly token: string | null,
     private readonly fetchImpl: FetchLike,
   ) {}
 
-  pair(input: HubPairInput): Promise<HubPairResult> {
-    return this.call<HubPairResult>('POST', '/api/hub/pair', input, HEAD_TIMEOUT_MS);
-  }
-
   async head(): Promise<HubVersion | null> {
-    return (
-      await this.call<{ head: HubVersion | null }>(
-        'GET',
-        '/api/hub/head',
-        undefined,
-        HEAD_TIMEOUT_MS,
-      )
-    ).head;
+    const answer = await this.call<Partial<HubHead>>(
+      'GET',
+      '/api/hub/head',
+      undefined,
+      HEAD_TIMEOUT_MS,
+    );
+    this.checkIdentity(answer);
+    return answer.head ?? null;
   }
 
   /** Raw: the snapshot is checked by the caller. */
@@ -48,32 +52,66 @@ export class HubClient {
   }
 
   /** The hub's level table (public: it holds no data). */
-  config(): Promise<{ levelConfig: unknown }> {
-    return this.call<{ levelConfig: unknown }>(
+  async config(): Promise<HubConfig> {
+    const answer = await this.call<Partial<HubConfig>>(
       'GET',
       '/api/hub/config',
       undefined,
       HEAD_TIMEOUT_MS,
     );
-  }
-
-  /** The hub forgets this device's token. */
-  async revokeSelf(): Promise<void> {
-    await this.call<unknown>('DELETE', '/api/hub/devices/self', undefined, HEAD_TIMEOUT_MS);
+    this.checkIdentity(answer);
+    return answer as HubConfig;
   }
 
   push(input: HubPushInput): Promise<HubVersion> {
     return this.call<HubVersion>('POST', '/api/hub/versions', input, TRANSFER_TIMEOUT_MS);
   }
 
+  /** The hub's kept versions, newest first. */
+  async versions(): Promise<HubVersionInfo[]> {
+    const answer = await this.call<Partial<HubVersionList> | null>(
+      'GET',
+      '/api/hub/versions',
+      undefined,
+      HEAD_TIMEOUT_MS,
+    );
+    if (!Array.isArray(answer?.versions)) {
+      throw hubError('HUB_NOT_ENABLED', 'The hub sent no version list');
+    }
+    return answer.versions;
+  }
+
+  /** Raw: one kept version's snapshot, checked by the caller (against the list's hash). */
+  version(n: number): Promise<unknown> {
+    return this.call<unknown>(
+      'GET',
+      `/api/hub/versions/${String(n)}`,
+      undefined,
+      TRANSFER_TIMEOUT_MS,
+    );
+  }
+
+  /** Something answered with JSON: is it a hub this version can sync with? */
+  private checkIdentity(answer: { app?: unknown; snapshotFormat?: unknown } | null): void {
+    if (answer?.app !== HUB_APP) {
+      throw hubError('HUB_NOT_ENABLED', `No Knowledge Manager hub at ${this.baseUrl}`);
+    }
+    if (answer.snapshotFormat !== SNAPSHOT_FORMAT) {
+      throw hubError(
+        'HUB_INCOMPATIBLE',
+        `The hub uses ${String(answer.snapshotFormat)}; this version reads ${SNAPSHOT_FORMAT}`,
+      );
+    }
+  }
+
   private async call<T>(
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST',
     path: string,
     body: unknown,
     timeoutMs: number,
   ): Promise<T> {
     const headers: Record<string, string> = { accept: 'application/json' };
-    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    // The hub refuses writes that aren't JSON (a cross-site form can't send it).
     if (body !== undefined) headers['content-type'] = 'application/json';
     let res: Response;
     let text: string;
@@ -88,7 +126,6 @@ export class HubClient {
     } catch (error) {
       throw hubError('HUB_UNREACHABLE', `Can't reach the hub at ${this.baseUrl}`, error);
     }
-    if (res.status === 204) return undefined as T;
     if (res.ok) {
       try {
         return JSON.parse(text) as T;
@@ -109,28 +146,34 @@ export class HubClient {
       );
     }
     if (reason === 'HUB_EMPTY') return new ConflictError('HUB_EMPTY', 'The hub has no version yet');
-    if (reason === 'CODE_INVALID' || reason === 'CODE_USED' || reason === 'LOCKED_OUT') {
-      return hubError(
-        reason,
-        body?.message ?? 'The hub refused the code',
-        undefined,
-        body?.details,
-      );
-    }
     if (reason === 'HUB_INCOMPATIBLE') return hubError(reason, body?.message ?? 'Incompatible hub');
-    if (status === 401) return hubError('HUB_DENIED', 'The hub no longer knows this device');
+    if (status === 404 && reason === 'HUB_VERSION_GONE') {
+      return hubError(reason, body?.message ?? 'The hub no longer keeps that version');
+    }
+    // Only a hub from before Tailscale asks for sign-in.
+    if (status === 401) return hubError('HUB_DENIED', 'The hub asks for sign-in: update it');
     if (body?.code === 'FORBIDDEN_HOST') {
       return hubError('HUB_HOST_REFUSED', 'The hub refused its own address (KM_ALLOWED_HOSTS)');
+    }
+    // Reached through Tailscale Funnel (this device isn't on the tailnet).
+    if (reason === 'HUB_FUNNEL') return hubError(reason, body?.message ?? 'Through Funnel');
+    if (status === 403) {
+      return new AppError(502, 'BAD_GATEWAY', `The hub answered 403: ${body?.message ?? ''}`);
     }
     // A missing route: not a Knowledge Manager hub (or an older one).
     if (status === 404 || body === undefined) {
       return hubError('HUB_NOT_ENABLED', `No hub at ${this.baseUrl} (HTTP ${String(status)})`);
     }
+    // A hub's own error body on a server failure: it is a hub, with trouble.
+    if (status >= 500) {
+      return hubError('HUB_ERROR', `The hub answered ${String(status)}: ${body.message}`);
+    }
     return new AppError(502, 'BAD_GATEWAY', `The hub answered ${String(status)}: ${body.message}`);
   }
 }
 
-function hubError(
+/** A failure on the hub's side: always 502 with a reason (never a 401 or 404 of the device's own). */
+export function hubError(
   reason: ApiErrorReason,
   message: string,
   cause?: unknown,

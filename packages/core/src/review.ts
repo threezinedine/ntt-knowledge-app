@@ -61,7 +61,11 @@ export type ReviewCard =
 /** GET /api/review */
 export interface ReviewToday {
   cards: ReviewCard[];
-  /** Cards answered today (Done or Again): they use up the day's quota. */
+  /**
+   * Cards handled today: answered (Done or Again), or picked today and gone
+   * without an answer (the pair got linked, the node dug deep enough). Both
+   * use up the day's quota.
+   */
   answeredToday: { dig: number; link: number };
   /** How many more are waiting for the coming days (beyond today's quota). */
   more: { dig: number; link: number };

@@ -43,8 +43,40 @@ export type FromWorker =
   | { type: 'response'; id: number; status: number; body: unknown }
   | { type: 'exported'; id: number; bytes?: Uint8Array; error?: string }
   | { type: 'imported'; id: number; error?: string }
-  | { type: 'markdownFiles'; id: number; files: { name: string; content: string }[] }
+  | {
+      type: 'markdownFiles';
+      id: number;
+      files: { name: string; content: string }[];
+      error?: string;
+    }
   /** The Worker asks the page to fetch (the phone app's native HTTP lives there). */
   | { type: 'fetch'; id: number; url: string; init: FetchInit }
   /** Data changed (a write went through): the page mirrors it to a file on disk. */
   | { type: 'changed' };
+
+/**
+ * The answer the Worker sends when handling `msg` threw: every call gets one,
+ * so the page never waits forever. Null for messages that expect no answer.
+ */
+export function failureReply(msg: ToWorker, error: string): FromWorker | null {
+  switch (msg.type) {
+    case 'request':
+      return {
+        type: 'response',
+        id: msg.id,
+        status: 500,
+        body: { error: { code: 'INTERNAL_ERROR', message: error } },
+      };
+    case 'export':
+      return { type: 'exported', id: msg.id, error };
+    case 'import':
+      return { type: 'imported', id: msg.id, error };
+    case 'markdown':
+      return { type: 'markdownFiles', id: msg.id, files: [], error };
+    case 'close':
+      return { type: 'closed', id: msg.id };
+    case 'init':
+    case 'fetchResult':
+      return null;
+  }
+}

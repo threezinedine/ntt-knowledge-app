@@ -1,6 +1,17 @@
 import type { Tag } from '@km/core';
 import { describe, expect, it } from 'vitest';
-import { childShade, hexToRgb, lightnessOf, mixColors, resolveTagColors, rgbToHex } from './colors';
+import {
+  childShade,
+  contrastRatio,
+  contrastText,
+  DARK_TEXT,
+  hexToRgb,
+  LIGHT_TEXT,
+  lightnessOf,
+  mixColors,
+  resolveTagColors,
+  rgbToHex,
+} from './colors';
 
 const tag = (id: string, parentId: string | null, color: string | null = null): Tag => ({
   id,
@@ -14,6 +25,30 @@ const tag = (id: string, parentId: string | null, color: string | null = null): 
 describe('colour maths', () => {
   it('round-trips hex', () => {
     expect(rgbToHex(hexToRgb('#12ab9f'))).toBe('#12ab9f');
+  });
+
+  it('measures contrast like WCAG', () => {
+    expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 5);
+    expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21, 5);
+    expect(contrastRatio('#777777', '#777777')).toBe(1);
+    // A known pair: #767676 on white is just over 4.5.
+    expect(contrastRatio('#767676', '#ffffff')).toBeCloseTo(4.54, 2);
+  });
+
+  it('picks dark text on light colours and white on dark ones', () => {
+    for (const light of ['#ffffff', '#e0af68', '#9ece6a', '#7aa2f7', '#ffff00']) {
+      expect(contrastText(light)).toBe(DARK_TEXT);
+    }
+    for (const dark of ['#000000', '#1f2a44', '#8b0000', '#3b2d7a']) {
+      expect(contrastText(dark)).toBe(LIGHT_TEXT);
+    }
+  });
+
+  it('always gives the level coin readable text (at least 4.5:1 for any colour)', () => {
+    for (let i = 0; i < 4096; i += 7) {
+      const hex = `#${[(i >> 8) & 15, (i >> 4) & 15, i & 15].map((n) => n.toString(16).repeat(2)).join('')}`;
+      expect(contrastRatio(hex, contrastText(hex))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('mixes in linear light, by weight', () => {

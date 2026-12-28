@@ -23,8 +23,8 @@ const nullableMs = z.number().int().nullable();
 
 /**
  * One row per table, with the database's own column names, in column order.
- * Every row is included, tombstones too. Not included: sign-in sessions and
- * sync state (device-local), the cached word count (derived) and the tasks
+ * Every row is included, tombstones too. Not included: sync state and
+ * device settings (device-local), the cached word count (derived) and the tasks
  * that were removed (all tombstoned).
  */
 export const snapshotRowSchemas = {
@@ -148,28 +148,55 @@ export const hubUrlSchema = z
   // http(s), a host (no user:password@), an optional path; no query or fragment.
   .refine(
     (v) => /^https?:\/\/[^\s/?#@]+(\/[^\s?#]*)?$/i.test(v),
-    'Expected an http(s) address, e.g. http://192.168.1.20:4317',
+    'Expected an http(s) address, e.g. https://my-pc.your-tailnet.ts.net',
   );
 
-/** The hub's authenticator code; empty is accepted only by a hub with sign-in off. */
-const pairCodeSchema = z
-  .string()
-  .trim()
-  .regex(/^(\d{6})?$/, 'Expected the 6-digit code');
+/** The default port of a hub (KM_PORT). */
+export const HUB_DEFAULT_PORT = 4317;
+
+/**
+ * Completes a hub address typed without a scheme: a Tailscale name
+ * (`*.ts.net`, served by `tailscale serve`) gets https://, a bare IPv4
+ * address gets http:// and the hub's default port. Anything else without a
+ * scheme is ambiguous: `{ ok: false }`, so the form can ask for http(s)://.
+ * An address that already has a scheme is returned as typed (trimmed).
+ */
+export function normalizeHubUrl(input: string): { ok: true; url: string } | { ok: false } {
+  const value = input.trim();
+  if (value === '') return { ok: false };
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return { ok: true, url: value };
+  const host = (value.split(/[/?#]/)[0] ?? '').toLowerCase();
+  const hostname = host.replace(/:\d+$/, '').replace(/\.$/, '');
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$/.test(hostname)) {
+    return { ok: true, url: `https://${value}` };
+  }
+  const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname);
+  if (ipv4 && hostname.split('.').every((part) => Number(part) < 256)) {
+    const withPort = host === hostname ? `${host}:${String(HUB_DEFAULT_PORT)}` : host;
+    return { ok: true, url: `http://${withPort}${value.slice(host.length)}` };
+  }
+  return { ok: false };
+}
 
 export const deviceNameSchema = z.string().trim().min(1).max(64);
 
-/** POST /api/hub/pair (on the hub): a device signs in once and gets a lasting token. */
-export const hubPairInputSchema = z.strictObject({
-  code: pairCodeSchema,
-  name: deviceNameSchema,
-  /** The phone app: may pull, never push. */
-  readOnly: z.boolean().default(false),
-});
-export type HubPairInput = z.input<typeof hubPairInputSchema>;
+/** Every hub's head and config answers carry this, so a device can tell it found a hub. */
+export const HUB_APP = 'knowledge-manager';
 
-export interface HubPairResult {
-  token: string;
+/** GET /api/hub/head (on the hub). */
+export interface HubHead {
+  app: typeof HUB_APP;
+  snapshotFormat: string;
+  head: HubVersion | null;
+}
+
+/** GET /api/hub/config (on the hub). Public: it holds no graph data. */
+export interface HubConfig {
+  app: typeof HUB_APP;
+  snapshotFormat: string;
+  levelConfig: unknown;
+  /** The address the operator wants browsers to use (KM_PUBLIC_URL), if set. */
+  publicUrl?: string;
 }
 
 /** POST /api/hub/versions (on the hub). */
@@ -181,6 +208,8 @@ export const hubPushInputSchema = z.strictObject({
   /** Push even though the hub has a version this device hasn't pulled. */
   force: z.boolean().default(false),
   snapshot: snapshotSchema,
+  /** Shown in the hub's version history; older devices don't send it. */
+  deviceName: deviceNameSchema.optional(),
 });
 export type HubPushInput = z.input<typeof hubPushInputSchema>;
 
@@ -190,13 +219,51 @@ export interface HubLatest {
   snapshot: Snapshot;
 }
 
-/** POST /api/sync/connect (the device's local API): pair this device with the hub. */
+/** One kept version in the hub's history. */
+export interface HubVersionInfo extends HubVersion {
+  /** Size of the snapshot's JSON, in bytes (before compression). */
+  sizeBytes: number;
+}
+
+/**
+ * GET /api/hub/versions (on the hub), and GET /api/sync/versions on the
+ * device: the kept versions, newest first. GET /api/hub/versions/:n sends
+ * one version's snapshot (the JSON alone; its hash is in this list).
+ */
+export interface HubVersionList {
+  versions: HubVersionInfo[];
+}
+
+/**
+ * POST /api/sync/restore (on the device): replace this device's data with an
+ * older hub version. The device then reads as changed against the hub's
+ * newest version, so a plain push makes the restored data the newest again.
+ */
+export const syncRestoreInputSchema = z.strictObject({
+  version: z.number().int().positive(),
+  /** Overwrite this device's unpushed changes (after the user confirmed). */
+  force: z.boolean().default(false),
+});
+export type SyncRestoreInput = z.input<typeof syncRestoreInputSchema>;
+
+/**
+ * POST /api/sync/connect (the device's local API): link this device to the
+ * hub at this address (checked first). Connecting again to another address
+ * keeps what was last synced: a different hub refuses the push (SYNC_BEHIND).
+ */
 export const syncConnectInputSchema = z.strictObject({
   hubUrl: hubUrlSchema,
-  code: pairCodeSchema,
   deviceName: deviceNameSchema,
 });
 export type SyncConnectInput = z.input<typeof syncConnectInputSchema>;
+
+/** GET /api/sync/probe?hubUrl= (on the device): is there a hub at this address? Saves nothing. */
+export const syncProbeQuerySchema = z.strictObject({ hubUrl: hubUrlSchema });
+
+export interface SyncProbeResult {
+  /** The hub's newest version; null when it has none yet. */
+  head: HubVersion | null;
+}
 
 /** POST /api/sync/push and /api/sync/pull. */
 export const syncActionInputSchema = z.strictObject({

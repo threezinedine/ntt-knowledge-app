@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import en from '../../i18n/locales/en.json';
 import { PUSH_DEFAULTS } from './collide';
 import { DEFAULT_SIZES } from './graphGeometry';
 import {
   DEFAULT_GRAPH_SETTINGS,
+  defaultShading,
   sanitizeGraphSettings,
   SETTING_GROUPS,
+  SHADING_MAX_NODES,
+  shadingOn,
   withOrderedRadii,
 } from './graphSettings';
 
@@ -61,6 +64,31 @@ describe('graph settings', () => {
     expect(sanitizeGraphSettings({ colorRank: 'exp' }).colorRank).toBe('exp');
     expect(sanitizeGraphSettings({ colorRank: 'size' }).colorRank).toBe('links');
     expect(sanitizeGraphSettings({ tagColors: true }).tagColors).toBe(true);
+  });
+
+  it('shading: a display setting, off on touch screens by default, skipped on big graphs', () => {
+    const nodes = SETTING_GROUPS.find((g) => g.id === 'nodes');
+    expect(nodes?.display).toBe(true); // the phone app's settings tab shows it too
+    expect(nodes?.fields.some((f) => f.key === 'shading')).toBe(true);
+
+    const fake = (coarse: boolean) => (query: string) => ({
+      matches: coarse && query.includes('coarse'),
+    });
+    try {
+      vi.stubGlobal('matchMedia', fake(true));
+      expect(defaultShading()).toBe(false);
+      vi.stubGlobal('matchMedia', fake(false));
+      expect(defaultShading()).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(sanitizeGraphSettings({ shading: false }).shading).toBe(false);
+    expect(sanitizeGraphSettings({ shading: 'yes' }).shading).toBe(DEFAULT_GRAPH_SETTINGS.shading);
+    const on = { ...DEFAULT_GRAPH_SETTINGS, shading: true };
+    expect(shadingOn(on, SHADING_MAX_NODES)).toBe(true);
+    expect(shadingOn(on, SHADING_MAX_NODES + 1)).toBe(false);
+    expect(shadingOn({ ...on, shading: false }, 1)).toBe(false);
   });
 
   it('every default is inside its range, and every label is translated', () => {

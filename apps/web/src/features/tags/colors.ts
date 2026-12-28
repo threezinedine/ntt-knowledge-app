@@ -28,6 +28,35 @@ const toLinear = (v: number) => {
 const fromLinear = (c: number) =>
   255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
 
+/** WCAG relative luminance of a #rrggbb colour, 0 (black) to 1 (white). */
+export function relativeLuminance(color: string): number {
+  const [r, g, b] = hexToRgb(color).map(toLinear) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG contrast ratio of two #rrggbb colours, 1 to 21 (order doesn't matter). */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x) as [
+    number,
+    number,
+  ];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * The two text colours. Pure black, not --accent-text (#0e1116): with black,
+ * the better of the two always clears 4.5:1, whatever the background.
+ */
+export const DARK_TEXT = '#000000';
+export const LIGHT_TEXT = '#ffffff';
+
+/** Text that reads best on the given background: near-black or white. */
+export function contrastText(background: string): string {
+  return contrastRatio(background, DARK_TEXT) >= contrastRatio(background, LIGHT_TEXT)
+    ? DARK_TEXT
+    : LIGHT_TEXT;
+}
+
 /** Weighted average of colours (weights > 0), mixed in linear light. */
 export function mixColors(parts: readonly { color: string; weight: number }[]): string | null {
   let total = 0;

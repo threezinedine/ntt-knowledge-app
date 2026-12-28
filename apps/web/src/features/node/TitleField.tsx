@@ -5,6 +5,7 @@ import { vim as vimKeys } from '@replit/codemirror-vim';
 import CodeMirror from '@uiw/react-codemirror';
 import { useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { useCodeMirrorFocus } from './cmFocus';
+import { editorTheme } from './cmTheme';
 import { singleLine, vimCtrlBracket, vimExitKey } from './vim';
 
 export interface FieldHandle {
@@ -114,7 +115,7 @@ export function TitleField({ value, onChange, label, invalid, vim, onExit, handl
         value={value}
         onChange={onChange}
         extensions={extensions}
-        theme="dark"
+        theme={editorTheme}
         basicSetup={false}
       />
     </div>

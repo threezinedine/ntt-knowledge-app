@@ -79,13 +79,13 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
   const selectLayoutTs = db.prepare('SELECT updated_at FROM node_layouts WHERE node_id = ?');
   const upsertLayout = db.prepare(
     `INSERT INTO node_layouts (node_id, pos_x, pos_y, updated_at) VALUES (:id, :x, :y, :ts)
-     ON CONFLICT (node_id) DO UPDATE SET pos_x = :x, pos_y = :y, updated_at = :ts`,
+     ON CONFLICT (node_id) DO UPDATE SET pos_x = :x, pos_y = :y, updated_at = MAX(updated_at + 1, :ts)`,
   );
   const softDeleteNode = db.prepare(
-    'UPDATE nodes SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL',
+    'UPDATE nodes SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id AND deleted_at IS NULL',
   );
   const softDeleteEdges = db.prepare(
-    `UPDATE edges SET deleted_at = :ts, updated_at = :ts
+    `UPDATE edges SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts)
       WHERE (from_id = :id OR to_id = :id) AND deleted_at IS NULL`,
   );
   const softDeleteWhySessions = db.prepare(

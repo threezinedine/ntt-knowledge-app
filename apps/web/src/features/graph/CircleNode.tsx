@@ -21,7 +21,13 @@ export function CircleNode({ id, data, selected }: NodeProps<KmFlowNode>) {
   const { labelMinZoom } = useGraphSettings();
   const showLabel = useViewportStore((s) => s.transform[2] >= labelMinZoom);
   const size = data.radius * 2;
-  const style = { width: size, height: size, '--node-color': data.color } as CSSProperties;
+  // --r: the radius, for the shading's shadow (styles.css scales it with the dot).
+  const style = {
+    width: size,
+    height: size,
+    '--node-color': data.color,
+    '--r': `${String(data.radius)}px`,
+  } as CSSProperties;
 
   return (
     <div

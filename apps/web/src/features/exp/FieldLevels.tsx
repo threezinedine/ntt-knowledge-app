@@ -1,10 +1,12 @@
 import type { TagExp } from '@km/core';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useExp } from '../../api/queries';
 import { readJson, writeJson } from '../../commands/storage';
 import { tooltip } from '../../commands/useCommandTooltip';
 import { ChevronRightIcon } from '../../components/icons';
 import { useI18n } from '../../i18n/context';
+import { EmptyState } from '../sync/EmptyState';
+import { contrastText } from '../tags/colors';
 import { tagColor, useTagIndex } from '../tags/useTagIndex';
 import { treeKeyAction, visibleFieldRows } from './fieldTree';
 
@@ -102,7 +104,9 @@ export function FieldLevels() {
       {/* Kept mounted while folded: aria-controls stays valid, scroll is kept. */}
       <div className="field-levels-body" id={LIST_ID} hidden={!sectionOpen}>
         {exp.isError && <p className="error">{errorText(exp.error)}</p>}
-        {index.flat.length === 0 && !index.isPending && <p className="muted">{t('exp.empty')}</p>}
+        {index.flat.length === 0 && !index.isPending && (
+          <EmptyState text="exp.empty" readOnlyText="exp.emptyReadOnly" />
+        )}
         <ul className="field-list" role="tree" aria-labelledby="field-levels-heading">
           {rows.map((row) => {
             const { node } = row;
@@ -111,6 +115,7 @@ export function FieldLevels() {
             if (!e) return null;
             const top = e.nextLevelExp === null;
             const name = node.tag.name;
+            const color = tagColor(index, id);
             const detail =
               e.nextLevelExp === null
                 ? t('exp.detailMax', { exp: e.exp, nodes: e.nodeCount })
@@ -132,7 +137,14 @@ export function FieldLevels() {
                 tabIndex={id === tabStop ? 0 : -1}
                 className="field-row"
                 data-testid={`field-${name}`}
-                style={{ paddingLeft: 4 + node.depth * 12 }}
+                // The field's colour for its bar and level coin (text picked for contrast).
+                style={
+                  {
+                    paddingLeft: 4 + node.depth * 12,
+                    '--field-color': color,
+                    '--field-on-color': contrastText(color),
+                  } as CSSProperties
+                }
                 {...tooltip(detail)}
                 onFocus={() => {
                   setActiveId(id);
@@ -150,11 +162,7 @@ export function FieldLevels() {
                     <ChevronRightIcon className={`chevron${row.expanded ? ' open' : ''}`} />
                   )}
                 </span>
-                <span
-                  className="field-dot"
-                  style={{ background: tagColor(index, node.tag.id) }}
-                  aria-hidden="true"
-                />
+                <span className="field-dot" style={{ background: color }} aria-hidden="true" />
                 <span className="field-name">{name}</span>
                 <span className="field-level">
                   {top ? t('exp.levelMax', { level: e.level }) : t('exp.level', { level: e.level })}

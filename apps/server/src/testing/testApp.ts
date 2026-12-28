@@ -22,13 +22,14 @@ export interface TestApp {
 export async function createTestApp(
   options: {
     levelConfig?: LevelConfig;
-    auth?: AppOptions['auth'];
     hub?: AppOptions['hub'];
+    allowedHosts?: AppOptions['allowedHosts'];
+    publicUrl?: string;
   } = {},
 ): Promise<TestApp> {
   const db = openDatabase(IN_MEMORY);
   let clock = 1_700_000_000_000;
-  const app = await buildApp({ db, now: () => clock, ...options });
+  const app = await buildApp({ db, now: () => clock, machineName: 'km-hub', ...options });
 
   return {
     app,
@@ -63,7 +64,7 @@ export function injectFetch(target: () => FastifyInstance): FetchLike {
     if (url.startsWith('http://unreachable')) throw new TypeError('fetch failed');
     const { pathname, search } = new URL(url);
     const res = await target().inject({
-      method: (init.method ?? 'GET') as 'GET' | 'POST' | 'DELETE',
+      method: (init.method ?? 'GET') as 'GET' | 'POST',
       url: pathname + search,
       headers: init.headers as Record<string, string>,
       ...(typeof init.body === 'string' ? { payload: init.body } : {}),

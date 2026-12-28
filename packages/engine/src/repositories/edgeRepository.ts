@@ -101,7 +101,7 @@ export function createEdgeRepository(
       WHERE id = :id AND deleted_at IS NULL`,
   );
   const softDelete = db.prepare(
-    'UPDATE edges SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL',
+    'UPDATE edges SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id AND deleted_at IS NULL',
   );
 
   function get(id: string): Edge | undefined {

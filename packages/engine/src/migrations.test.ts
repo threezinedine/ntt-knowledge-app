@@ -125,9 +125,9 @@ describe('migration 7: sessions rebuilt', () => {
       PRAGMA user_version = 6;
     `);
 
-    migrate(db);
+    // Only 7 and 8: migration 14 drops the table again.
+    for (const sql of migrations.slice(6, 8)) db.exec(sql);
 
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: migrations.length });
     // The insert that failed with "NOT NULL constraint failed: sessions.email".
     db.prepare(
       `INSERT INTO sessions (id, token_hash, expires_at, created_at, updated_at)
@@ -143,5 +143,45 @@ describe('migration 7: sessions rebuilt', () => {
       'deleted_at',
       'read_only', // added by 8
     ]);
+  });
+});
+
+describe('migration 14: no sign-in', () => {
+  it('keeps the hub link, blanks the token and drops sessions and hub_devices', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON;');
+    for (const sql of migrations.slice(0, 13)) db.exec(sql);
+    db.exec(`
+      INSERT INTO sync_state
+        (id, hub_url, device_name, token, version, hash, version_created_at, version_device, updated_at)
+        VALUES (1, 'http://hub:4317', 'PC', 'secret-token', 7, 'abc', 5, 'Laptop', 9);
+      INSERT INTO hub_devices (id, name, token_hash, read_only, created_at, updated_at)
+        VALUES ('d1', 'Phone', 'h', 1, 1, 1);
+      INSERT INTO sessions (id, token_hash, expires_at, created_at, updated_at)
+        VALUES ('s1', 'h', 2, 1, 1);
+      PRAGMA user_version = 13;
+    `);
+
+    migrate(db);
+
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: migrations.length });
+    expect(db.prepare('SELECT * FROM sync_state').get()).toEqual({
+      id: 1,
+      hub_url: 'http://hub:4317',
+      device_name: 'PC',
+      token: '',
+      version: 7,
+      hash: 'abc',
+      version_created_at: 5,
+      version_device: 'Laptop',
+      updated_at: 9,
+    });
+    const tables = (
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]
+    ).map((t) => t.name);
+    expect(tables).not.toContain('sessions');
+    expect(tables).not.toContain('hub_devices');
+    expect(tables).toContain('hub_versions');
+    db.close();
   });
 });

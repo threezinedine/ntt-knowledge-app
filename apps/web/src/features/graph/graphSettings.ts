@@ -12,6 +12,8 @@ export interface GraphSettings {
   unlinkedRadius: number;
   linkedMinRadius: number;
   maxRadius: number;
+  /** Dots drawn as lit spheres with a soft shadow (off by itself on big graphs). */
+  shading: boolean;
   nodeLabelSize: number;
   nodeLabelOpacity: number;
   /** Below this zoom, node labels hide (the hovered one still shows). */
@@ -112,6 +114,23 @@ const bool = (key: BooleanKey, label: MessageKey, def: boolean): SettingField =>
   default: def,
 });
 
+/** Above this many dots, shading is skipped whatever the setting (it costs per dot). */
+export const SHADING_MAX_NODES = 300;
+
+/**
+ * Shading's default: on with a mouse, off on touch screens (phones), where
+ * the gradients and shadows on every dot cost the most.
+ */
+export function defaultShading(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return !window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** Whether the canvas draws its dots shaded right now. */
+export function shadingOn(settings: GraphSettings, nodeCount: number): boolean {
+  return settings.shading && nodeCount <= SHADING_MAX_NODES;
+}
+
 export const SETTING_GROUPS: readonly SettingGroup[] = [
   {
     id: 'nodes',
@@ -121,6 +140,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       num('unlinkedRadius', 'graphSettings.unlinkedRadius', 2, 30, 1, 6),
       num('linkedMinRadius', 'graphSettings.linkedMinRadius', 2, 60, 1, 12),
       num('maxRadius', 'graphSettings.maxRadius', 4, 120, 1, 32),
+      bool('shading', 'graphSettings.shading', defaultShading()),
     ],
   },
   {

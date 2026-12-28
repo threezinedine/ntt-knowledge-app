@@ -5,17 +5,19 @@ connecting devices, configuration, and building the Android app.
 
 How it fits together: **one server, the hub**, hosts the web app and keeps the versions
 devices push. Each device (a browser, the Android app) keeps its own copy of the graph
-and does all the work on it; it only talks to the hub to push and pull.
+and does all the work on it; it only talks to the hub to push and pull. There is no
+sign-in: devices reach the hub over your private [Tailscale](https://tailscale.com)
+network.
 
 - [Requirements](#requirements)
 - [Option 1: Docker](#option-1-docker)
 - [Option 2: from source](#option-2-from-source)
-- [Pairing code setup](#pairing-code-setup)
+- [Reaching the hub over Tailscale](#reaching-the-hub-over-tailscale)
 - [Configuration](#configuration)
 - [Fields and levels table](#fields-and-levels-table)
 - [The hub](#the-hub)
-- [Other devices and your phone](#other-devices-and-your-phone)
 - [Android app](#android-app)
+- [Upgrading from a version with pairing codes](#upgrading-from-a-version-with-pairing-codes)
 - [Security notes](#security-notes)
 - [Development](#development)
 
@@ -23,10 +25,8 @@ and does all the work on it; it only talks to the hub to push and pull.
 
 - **Docker** (option 1), or **Node.js 24 or newer** (option 2). The server uses Node's
   built-in SQLite, so there are no native modules to compile.
-- **Node.js 24+** on the host for the one-time code setup (`npm run auth:setup`), even
-  when the server runs in Docker.
-- An authenticator app on your phone (Google Authenticator or any TOTP app), unless you
-  turn the pairing code off.
+- **Tailscale** on the hub machine and on every device that syncs with it (only needed
+  to reach the hub from other devices).
 - On the devices: a current browser. Chrome or Edge for the file features (saving the
   copy to a file on disk, exporting markdown into a folder).
 
@@ -35,8 +35,6 @@ and does all the work on it; it only talks to the hub to push and pull.
 ```sh
 git clone git@github.com:threezinedine/ntt-knowlege-app.git
 cd ntt-knowlege-app
-npm install            # only needed for the code setup below
-npm run auth:setup     # creates .env with the pairing secret
 docker compose up -d --build     # or: npm run docker:up
 ```
 
@@ -49,16 +47,20 @@ npm run docker:down     # stop (data is kept)
 docker compose down -v  # stop AND delete the hub's versions
 ```
 
+The container is published on `127.0.0.1` only. To reach it from other devices, run
+`tailscale serve --bg 4317` **on the host** (see
+[below](#reaching-the-hub-over-tailscale)). Never set `KM_PUBLISH_ADDR=0.0.0.0`: the hub
+has no sign-in, so anyone on your network could read and overwrite it.
+
 `compose.yaml` reads these from the shell or from `.env` next to it:
 
-| Variable               | Default     | Purpose                                                        |
-| ---------------------- | ----------- | -------------------------------------------------------------- |
-| `KM_PORT`              | `4317`      | Port on the host                                               |
-| `KM_PUBLISH_ADDR`      | `127.0.0.1` | `0.0.0.0` to reach it from other devices on your network       |
-| `KM_ALLOWED_HOSTS`     | _(empty)_   | Required with `0.0.0.0`: the machine's LAN IP or hostname      |
-| `KM_AUTH`              | `totp`      | `off`: pairing needs no code (only for a hub nobody can reach) |
-| `KM_TOTP_SECRET`       | _(empty)_   | Written by `npm run auth:setup`                                |
-| `KM_HUB_KEEP_VERSIONS` | `100`       | How many versions to keep                                      |
+| Variable               | Default     | Purpose                                                                   |
+| ---------------------- | ----------- | ------------------------------------------------------------------------- |
+| `KM_PORT`              | `4317`      | Port on the host                                                          |
+| `KM_PUBLISH_ADDR`      | `127.0.0.1` | Host address the port is published on. Keep it on `127.0.0.1`             |
+| `KM_ALLOWED_HOSTS`     | _(empty)_   | Extra hostnames (`*.ts.net` and IP addresses are allowed already)         |
+| `KM_PUBLIC_URL`        | _(empty)_   | The hub's `https://…ts.net` address, offered to browsers on insecure ones |
+| `KM_HUB_KEEP_VERSIONS` | `100`       | How many versions to keep                                                 |
 
 Inside the container the database is `/data/km.sqlite` and the level table, if you add
 one, is `/data/level-config.json`.
@@ -69,62 +71,73 @@ one, is `/data/level-config.json`.
 git clone git@github.com:threezinedine/ntt-knowlege-app.git
 cd ntt-knowlege-app
 npm install
-npm run auth:setup     # or put KM_AUTH=off in .env for a hub nobody else can reach
 npm run build
 npm start              # http://127.0.0.1:4317
 ```
 
-The hub's database is `~/.knowledge-manager/km.sqlite` by default. It is created on
-first start, and schema migrations run automatically.
+No `.env` is needed. The hub's database is `~/.knowledge-manager/km.sqlite` by default.
+It is created on first start, and schema migrations run automatically.
 
 **Coming from an earlier version** (where the server held the graph and the browser
 edited it there): on the first start, the server's graph becomes the hub's version 1.
 Connect each device and pull it.
 
-## Pairing code setup
+## Reaching the hub over Tailscale
 
-Connecting a device to the hub takes the 6-digit code from an authenticator app (TOTP).
-There is no other sign-in: the data lives on the devices.
+The hub has no sign-in, so it must only be reachable by your own devices. Tailscale
+gives it a private HTTPS address that only devices on your tailnet can open:
 
-```sh
-npm run auth:setup             # new secret: shows a QR code, checks one code, writes .env
-npm run auth:setup -- --show   # show the QR code again (e.g. for a new phone)
-npm run auth:setup -- --new    # replace the secret (old authenticator entries stop working)
-```
+1. Install Tailscale on the hub machine and on every device (PCs, phone), signed in to
+   the same tailnet.
+2. In the Tailscale admin console, under DNS, enable **MagicDNS** and **HTTPS
+   certificates**.
+3. Keep the hub on loopback (`KM_HOST=127.0.0.1`, the default) and, on the hub machine,
+   run:
 
-Scan the QR code (or type the setup key it prints), enter the code your app shows, then
-restart the server. The secret is stored in `.env` at the repository root. That file is
-gitignored; keep a copy, or the QR code, somewhere safe.
+   ```sh
+   tailscale serve --bg 4317
+   ```
 
-How it behaves:
+4. Open `https://<machine>.<tailnet>.ts.net` on every device: in the browser, and in the
+   phone app's **Server** tab. A browser needs this HTTPS address to keep its copy (it
+   can't store data on a plain `http://` address from another machine, and says so).
 
-- A device pairs once; it then has a token of its own and doesn't need a code again.
-- Each code works once.
-- Wrong codes are rationed: after 5 in a row, pairing pauses for a minute, and at most 10
-  are allowed per rolling 24 hours (a correct code doesn't reset that count). With a
-  6-digit code as the only factor, this keeps someone who can reach the hub to about a
-  1% chance per year of guessing a code.
-- While locked, every code is refused, including yours; paired devices keep syncing.
-  Restarting the server clears the lock.
-- The server refuses to start with `KM_AUTH=totp` and no valid `KM_TOTP_SECRET`.
+Good to know:
+
+- `http://100.x.y.z:4317` (the hub's Tailscale IP) works only for the phone app, and only
+  when the hub listens on that IP (`KM_HOST=100.x.y.z`). Browsers need the `https://`
+  name.
+- **Never use `tailscale funnel`**: it puts the hub on the public internet. The hub
+  refuses every request that comes through Funnel.
+- Anyone on your tailnet can read and overwrite the hub. Use Tailscale ACLs to limit
+  port 443 of the hub machine to your own devices, and don't share the hub machine with
+  other people's tailnets.
+- `ts.net` names appear in public Certificate Transparency logs (the name, not your
+  data).
+- `npm run dev` listens on localhost only; for other devices, run the production build
+  and serve port 4317.
+- The hub only answers to hostnames it knows: loopback, IP addresses, `*.ts.net`, the
+  machine's own name, and `KM_ALLOWED_HOSTS` (DNS-rebinding guard). Writes must be JSON
+  (a page on another site can't send that without the hub's consent, which it never
+  gives) and, from a browser, come from the hub's own address.
 
 ## Configuration
 
-The server reads the repository-root `.env` at start-up (see [`.env.example`](.env.example)).
-Variables already set in the environment win over the file.
+The server reads the repository-root `.env` at start-up, if there is one (see
+[`.env.example`](.env.example)). Variables already set in the environment win over the
+file.
 
-| Variable               | Default                            | Purpose                                                                                                                                  |
-| ---------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `KM_HOST`              | `127.0.0.1`                        | Bind address; `0.0.0.0` to reach it on your LAN                                                                                          |
-| `KM_PORT`              | `4317`                             | HTTP port                                                                                                                                |
-| `KM_DB_PATH`           | `~/.knowledge-manager/km.sqlite`   | The hub's SQLite file (`:memory:` for a throwaway one)                                                                                   |
-| `KM_STATIC_DIR`        | `apps/web/dist`                    | Built web app to serve                                                                                                                   |
-| `KM_ALLOWED_HOSTS`     | _(empty)_                          | Extra hostnames accepted in the `Host` header, comma-separated. Loopback is always allowed; anything else gets 403 (DNS-rebinding guard) |
-| `KM_AUTH`              | `totp`                             | `totp`: pairing takes a code. `off`: no code                                                                                             |
-| `KM_TOTP_SECRET`       | _(empty)_                          | Authenticator secret (base32), written by `npm run auth:setup`                                                                           |
-| `KM_HUB_KEEP_VERSIONS` | `100`                              | How many versions the hub keeps; older ones are dropped                                                                                  |
-| `KM_LEVEL_CONFIG`      | `level-config.json` next to the DB | The fields and levels table                                                                                                              |
-| `KM_LOG_LEVEL`         | `info`                             | Server log level                                                                                                                         |
+| Variable               | Default                            | Purpose                                                                                                                                                                          |
+| ---------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `KM_HOST`              | `127.0.0.1`                        | Bind address. Keep it on loopback and use `tailscale serve`; the server warns about `0.0.0.0`                                                                                    |
+| `KM_PORT`              | `4317`                             | HTTP port                                                                                                                                                                        |
+| `KM_DB_PATH`           | `~/.knowledge-manager/km.sqlite`   | The hub's SQLite file (`:memory:` for a throwaway one)                                                                                                                           |
+| `KM_STATIC_DIR`        | `apps/web/dist`                    | Built web app to serve                                                                                                                                                           |
+| `KM_ALLOWED_HOSTS`     | _(empty)_                          | Extra hostnames accepted in the `Host` header, comma-separated; `*.example.lan` matches subdomains. Loopback, IP addresses, `*.ts.net` and the machine's name are always allowed |
+| `KM_PUBLIC_URL`        | _(empty)_                          | The address browsers should open (e.g. `https://my-pc.your-tailnet.ts.net`); a browser on an insecure address gets a link to it                                                  |
+| `KM_HUB_KEEP_VERSIONS` | `100`                              | How many versions the hub keeps; older ones are dropped                                                                                                                          |
+| `KM_LEVEL_CONFIG`      | `level-config.json` next to the DB | The fields and levels table                                                                                                                                                      |
+| `KM_LOG_LEVEL`         | `info`                             | Server log level                                                                                                                                                                 |
 
 ## Fields and levels table
 
@@ -149,22 +162,19 @@ what is wrong.
 ## The hub
 
 The hub keeps **versions of the whole graph** (notes, links, tags, layout, 5 Whys),
-compressed, each with its number, a SHA-256 hash, the device that pushed it and when.
-Pushing over a version a device hasn't pulled is refused unless the user confirms; the
-older version stays in the history.
+compressed, each with its number, a SHA-256 hash, the name of the device that pushed it
+and when. Pushing over a version a device hasn't pulled is refused unless the user
+confirms; the older version stays in the history.
 
 **Connecting a device**: open the hub's address in the browser, then _Sync…_ in the
-command palette (or _Sync_ in the title bar). The hub's address is filled in; enter a
-current code and a name for the device, and connect. The first device pushes; the
-others pull.
+command palette (or _Sync_ in the title bar). On the hub's `https://` address it is
+filled in already: press **Connect**. **Test** checks an address without saving
+anything. The device's name, shown in the hub's history, is under _Advanced_. The first
+device pushes; the others pull. On a phone-sized screen, the **Server** tab does the
+same.
 
-**Paired devices**: disconnecting (or connecting again) tells the hub to forget the old
-token. For a lost phone or an old PC, list and remove devices on the hub machine:
-
-```sh
-npm run hub:devices                 # list them
-npm run hub:devices -- --revoke 2   # remove number 2; its token stops working at once
-```
+Connecting again to another address keeps what this device last synced: if that
+address is a different hub, pushing there asks first.
 
 **Backups**: the hub's database file is the history of every device's pushes. Copy
 `km.sqlite` (with the server stopped, or with `sqlite3 km.sqlite ".backup copy.sqlite"`)
@@ -173,23 +183,6 @@ if you want a copy elsewhere. Each device can also keep its own copy in a file o
 
 Devices on different app versions can only sync if the data format matches; the app
 says so when it doesn't.
-
-## Other devices and your phone
-
-The hub has to be reachable from them:
-
-```sh
-# from source
-KM_HOST=0.0.0.0 KM_ALLOWED_HOSTS=192.168.1.20 npm start     # the hub machine's LAN IP
-```
-
-With Docker, set `KM_PUBLISH_ADDR=0.0.0.0` and `KM_ALLOWED_HOSTS=<hub-ip>` in `.env`.
-Windows may ask whether Node can use the network: allow **Private** networks.
-
-Then open `http://<hub-ip>:4317` on the other device and connect it (Sync). On a phone's
-browser, "Add to home screen" works too; browsers only allow a full install (offline
-shell) over HTTPS or on `localhost`. For a copy that works offline on the phone, use
-the Android app below.
 
 ## Android app
 
@@ -223,31 +216,44 @@ cd apps/mobile/android; .\gradlew.bat assembleDebug
 
 The Gradle wrapper is pinned to 9.1.0 so it runs on Android Studio's bundled JDK.
 
-In the app, tap _Sync_ in the title bar, enter the hub's address and a code from its
-authenticator app, then **Pull**. The phone pairs as a read-only device: the hub never
-accepts a push from it. Rebuild the app after updating the code; the copy on the phone
-stays.
+The app opens on its **Server** tab until it is connected: turn Tailscale on, enter the
+hub's address (`https://<machine>.<tailnet>.ts.net`), **Connect**, then **Pull newest**.
+The phone only pulls; it never pushes. Rebuild the app after updating the code; the copy
+on the phone stays.
+
+## Upgrading from a version with pairing codes
+
+- **Upgrade the hub first**, then reload every browser tab or installed web app. A new
+  app talking to an old hub says the server still asks for sign-in.
+- **Rebuild and reinstall the phone app.** An old phone app keeps pulling while it stays
+  connected, but it can't connect again.
+- **Each address has its own copy.** A browser keeps a separate copy per address
+  (`http://localhost:4317`, `http://192.168.1.20:4317` and
+  `https://my-pc.tailnet.ts.net` are three copies). Push from the old address _before_
+  you open the `ts.net` address, then pull there. Anything not pushed stays behind at the
+  old address.
+- `KM_AUTH` and `KM_TOTP_SECRET` in `.env` do nothing any more and can be deleted (the
+  server logs a reminder while they are set).
+- The hub's database is migrated (paired devices and sessions are dropped; your versions
+  stay). An older hub build can't open it afterwards.
 
 ## Security notes
 
-- Keep the hub off the public internet unless you put HTTPS in front of it and accept
-  a single 6-digit code as the only factor for pairing.
-- On plain LAN HTTP, pairing codes, device tokens and sync traffic (your whole graph)
-  cross the Wi-Fi unencrypted. That is acceptable on your own home network. Elsewhere,
-  put HTTPS in front (for example Caddy or Tailscale) and give devices the hub's
-  `https://` address.
-- The web app's files are public (they hold no data); the hub answers only paired
-  devices. The hub keeps only a hash of each device token.
+- The hub has **no sign-in**. Its protection is your Tailscale network: keep it on
+  loopback behind `tailscale serve`, never on `0.0.0.0` or Funnel, and limit who can
+  reach it with ACLs.
+- The hub only answers known hostnames (DNS-rebinding guard), refuses Funnel requests,
+  and only takes writes sent as JSON, which a web page on another site can't send to it
+  (the browser would have to ask first, and the hub never says yes). A browser's write
+  must also come from the hub's own address.
+- Read-only is enforced on the phone itself: the hub can't tell devices apart.
 - Each device's copy is as safe as that device: anyone using its browser profile can
-  open it. A file it is saved to carries the device's hub token too (it can push):
-  keep that file private. Opening such a file on another device drops the token, so
-  that device connects again.
-- `.env` holds the pairing secret. It is gitignored.
+  open it, and so can anyone with a file it was saved to.
 
 ## Development
 
 ```sh
-npm run dev         # hub :4317 + Vite :5173 (proxy /api)
+npm run dev         # hub :4317 + Vite :5173 (proxy /api), localhost only
 npm run check       # typecheck + ESLint + Prettier + unit tests
 npm run test:e2e    # builds the web app, starts a hub on an in-memory DB, runs Playwright
 ```

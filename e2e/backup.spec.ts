@@ -140,16 +140,34 @@ test.describe('opening a copy from a file', () => {
     await page.request.delete(`/api/nodes/${kept.id}`);
     await fakeOpenPicker(page, bytes);
     await page.reload();
-    let asked = '';
-    page.once('dialog', (d) => {
-      asked = d.message();
-      void d.accept();
-    });
     await runCommand(page, 'Open a Copy from a File');
+    const confirm = page.getByRole('dialog', { name: 'Open a copy from a file?' });
+    await expect(confirm).toContainText('replaces this device’s copy');
+    await confirm.getByRole('button', { name: 'Open anyway' }).click();
     await expect(
       page.getByRole('navigation', { name: 'Nodes' }).getByRole('link', { name: /In the file/ }),
     ).toBeVisible();
-    expect(asked).toContain('replaces this device’s copy');
+  });
+
+  test('cancelling the question opens nothing', async ({ page, api, isMobile }) => {
+    test.skip(isMobile, 'The palette needs a hardware keyboard; one profile is enough here.');
+    await api.createNode({ title: 'Untouched' });
+    let picked = false;
+    await page.exposeFunction('__kmPicked', () => {
+      picked = true;
+    });
+    await page.addInitScript(() => {
+      (window as unknown as { showOpenFilePicker: unknown }).showOpenFilePicker = () => {
+        void (window as unknown as { __kmPicked: () => Promise<void> }).__kmPicked();
+        return Promise.reject(new DOMException('cancelled', 'AbortError'));
+      };
+    });
+    await page.goto('/');
+    await runCommand(page, 'Open a Copy from a File');
+    const confirm = page.getByRole('dialog', { name: 'Open a copy from a file?' });
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toHaveCount(0);
+    expect(picked).toBe(false);
   });
 
   test('a file that isn’t one changes nothing', async ({ page, api, isMobile }) => {
@@ -160,8 +178,11 @@ test.describe('opening a copy from a file', () => {
       Array.from({ length: 4096 }, (_, i) => i % 251),
     );
     await page.goto('/');
-    page.once('dialog', (d) => void d.accept());
     await runCommand(page, 'Open a Copy from a File');
+    await page
+      .getByRole('dialog', { name: 'Open a copy from a file?' })
+      .getByRole('button', { name: 'Open anyway' })
+      .click();
     await expect(
       page.getByRole('status').filter({ hasText: 'isn’t a Knowledge Manager database' }),
     ).toBeVisible();

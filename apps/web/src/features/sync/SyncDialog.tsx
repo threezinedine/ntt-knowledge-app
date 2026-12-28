@@ -1,10 +1,9 @@
-import { hubIsNewer, type HubVersion, type SyncStatus } from '@km/core';
-import { useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { hubIsNewer, syncState, type HubVersion, type SyncStatus } from '@km/core';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { useIsMutating } from '@tanstack/react-query';
 import {
   keys,
-  useSyncConnect,
   useSyncDisconnect,
   useSyncPull,
   useSyncPush,
@@ -13,16 +12,13 @@ import {
 import { suspendKeybindings } from '../../commands/dispatch';
 import { showToast } from '../../components/toast';
 import { useI18n } from '../../i18n/context';
-import { isNativeApp } from '../readOnly';
+import { defaultHubUrl, ServerForm } from './ServerForm';
+import { recommendAction } from './recommend';
 import { closeSyncDialog, type SyncAction } from './syncStore';
+import { VersionHistory } from './VersionHistory';
+import { useWhen } from './when';
 
 const reasonOf = (err: unknown) => (err instanceof ApiError ? err.body?.error.reason : undefined);
-
-export function useWhen(): (ms: number) => string {
-  const { locale } = useI18n();
-  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  return (ms) => fmt.format(ms);
-}
 
 /**
  * Connect to a hub, then push or pull by hand. Overwriting the other side
@@ -61,103 +57,56 @@ export function SyncDialog({
       {status.data === undefined ? (
         <p className="muted">{t('common.loading')}</p>
       ) : status.data.connected ? (
-        <Connected status={status.data} initialAction={action} pullOnly={pullOnly} />
+        <SyncPanel status={status.data} initialAction={action} pullOnly={pullOnly} />
       ) : (
-        <ConnectForm suggestedName={status.data.suggestedName} />
+        <ConnectView suggestedName={status.data.suggestedName} />
       )}
     </dialog>
   );
 }
 
-function ConnectForm({ suggestedName }: { suggestedName: string }) {
-  const { t, errorText } = useI18n();
-  const connect = useSyncConnect();
-  // The web app comes from the hub; the phone app ships its own files.
-  const [hubUrl, setHubUrl] = useState(() => (isNativeApp() ? '' : window.location.origin));
-  const [code, setCode] = useState('');
-  const [name, setName] = useState(suggestedName);
-
-  const submit = (e: SubmitEvent) => {
-    e.preventDefault();
-    if (connect.isPending) return;
-    connect.mutate(
-      { hubUrl, code, deviceName: name },
-      {
-        onError: () => {
-          setCode('');
-        },
-      },
-    );
-  };
-
+function ConnectView({ suggestedName }: { suggestedName: string }) {
+  const { t } = useI18n();
+  const [initialUrl] = useState(() => defaultHubUrl(window.location));
   return (
-    <form className="sync-form" onSubmit={submit}>
+    <>
       <p className="muted">{t('sync.connectIntro')}</p>
-      <label htmlFor="km-sync-url">{t('sync.hubUrl')}</label>
-      <input
-        id="km-sync-url"
-        autoFocus
-        inputMode="url"
-        placeholder="http://192.168.1.20:4317"
-        value={hubUrl}
-        onChange={(e) => {
-          setHubUrl(e.target.value);
-        }}
+      <ServerForm
+        initialUrl={initialUrl}
+        deviceName={suggestedName}
+        connected={false}
+        // The address is already there: Enter (or a tap) connects.
+        focusConnect={initialUrl !== ''}
+        extraActions={
+          <button type="button" onClick={closeSyncDialog}>
+            {t('sync.close')}
+          </button>
+        }
       />
-      <label htmlFor="km-sync-code">{t('sync.code')}</label>
-      <input
-        id="km-sync-code"
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={6}
-        placeholder="000000"
-        aria-describedby="km-sync-code-hint"
-        value={code}
-        onChange={(e) => {
-          setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
-        }}
-      />
-      <p id="km-sync-code-hint" className="muted small">
-        {t('sync.codeHint')}
-      </p>
-      <label htmlFor="km-sync-name">{t('sync.deviceName')}</label>
-      <input
-        id="km-sync-name"
-        value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-        }}
-      />
-      {connect.error && (
-        <p className="error" role="alert">
-          {errorText(connect.error)}
-        </p>
-      )}
-      <div className="dialog-actions">
-        <button type="button" onClick={closeSyncDialog}>
-          {t('sync.close')}
-        </button>
-        <button
-          type="submit"
-          disabled={connect.isPending || hubUrl.trim() === '' || name.trim() === ''}
-        >
-          {connect.isPending ? t('sync.connecting') : t('sync.connect')}
-        </button>
-      </div>
-    </form>
+    </>
   );
 }
 
-type Confirm = { kind: 'push'; hub: HubVersion } | { kind: 'pull'; hub: HubVersion | null };
+type Confirm =
+  | { kind: 'push'; hub: HubVersion }
+  | { kind: 'pull'; hub: HubVersion | null }
+  | { kind: 'disconnect' };
 
-function Connected({
+/**
+ * Where this device stands against the hub, with Pull (and Push, off the
+ * phone) and Disconnect. In the Sync dialog, and on the Server page (`inPage`:
+ * no Close, a big Pull, the address form above it instead of folded in).
+ */
+export function SyncPanel({
   status,
   initialAction,
   pullOnly,
+  inPage = false,
 }: {
   status: Extract<SyncStatus, { connected: true }>;
   initialAction: SyncAction | null;
   pullOnly: boolean;
+  inPage?: boolean;
 }) {
   const { t, errorText } = useI18n();
   const when = useWhen();
@@ -191,6 +140,7 @@ function Connected({
 
   const doPull = (force: boolean) => {
     setError(null);
+    // The phone's copy is never edited (localChanged is always false there).
     if (!force && status.localChanged) {
       setConfirm({ kind: 'pull', hub: status.hub });
       return;
@@ -220,8 +170,42 @@ function Connected({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  if (confirm?.kind === 'disconnect') {
+    return (
+      <div className="sync-confirm" role="group" aria-labelledby="sync-confirm-title">
+        <h3 id="sync-confirm-title">{t('sync.disconnectTitle')}</h3>
+        <p>{t('sync.disconnectText')}</p>
+        {disconnect.error !== null && (
+          <p className="error" role="alert">
+            {errorText(disconnect.error)}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              setConfirm(null);
+            }}
+          >
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="danger"
+            disabled={busy}
+            onClick={() => {
+              disconnect.mutate();
+            }}
+          >
+            {t('sync.disconnectConfirm')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (confirm) {
-    const { hub } = confirm;
     return (
       <div className="sync-confirm" role="group" aria-labelledby="sync-confirm-title">
         <h3 id="sync-confirm-title">
@@ -234,7 +218,7 @@ function Connected({
                 device: confirm.hub.deviceName,
                 when: when(confirm.hub.createdAt),
               })
-            : t('sync.confirmPull', { version: hub?.version ?? '?' })}
+            : t('sync.confirmPull', { version: confirm.hub?.version ?? '?' })}
         </p>
         <div className="dialog-actions">
           <button
@@ -261,6 +245,36 @@ function Connected({
       </div>
     );
   }
+
+  // Only the button that fits the state is primary (none when both sides changed).
+  const recommended = recommendAction(syncState(status), pullOnly);
+  const pullClass = [recommended === 'pull' ? 'primary' : '', inPage ? 'server-pull' : '']
+    .filter(Boolean)
+    .join(' ');
+  const pullButton = (
+    <button
+      type="button"
+      className={pullClass === '' ? undefined : pullClass}
+      disabled={busy}
+      onClick={() => {
+        doPull(false);
+      }}
+    >
+      {pull.isPending ? t('sync.pulling') : inPage ? t('server.pullNewest') : t('sync.pull')}
+    </button>
+  );
+  const pushButton = !pullOnly && (
+    <button
+      type="button"
+      className={recommended === 'push' ? 'primary' : undefined}
+      disabled={busy}
+      onClick={() => {
+        doPush(false);
+      }}
+    >
+      {push.isPending ? t('sync.pushing') : t('sync.push')}
+    </button>
+  );
 
   return (
     <div className="sync-status">
@@ -297,46 +311,73 @@ function Connected({
           )}
         </dd>
       </dl>
+      <p className="sync-versions">
+        <span className="sync-version-chip">
+          {status.synced
+            ? t('sync.deviceVersion', { version: status.synced.version })
+            : t('sync.deviceNoVersion')}
+        </span>
+        <span className="sync-versions-arrow" aria-hidden="true">
+          ⇄
+        </span>
+        <span className="sync-version-chip">
+          {status.problem !== null
+            ? t('sync.serverUnknown')
+            : status.hub
+              ? t('sync.serverVersion', { version: status.hub.version })
+              : t('sync.serverNoVersion')}
+        </span>
+      </p>
+      {recommended === 'upToDate' && (
+        <p className="sync-advice sync-advice-ok">
+          <span aria-hidden="true">✓ </span>
+          {t('sync.adviceUpToDate')}
+        </p>
+      )}
+      {recommended === 'diverged' && (
+        <p className="sync-advice sync-advice-warn">{t('sync.adviceDiverged')}</p>
+      )}
+      {recommended === 'push' && <p className="sync-advice">{t('sync.advicePush')}</p>}
+      {recommended === 'pull' && <p className="sync-advice">{t('sync.advicePull')}</p>}
       {error !== null && (
         <p className="error" role="alert">
           {errorText(error)}
         </p>
       )}
-      <div className="dialog-actions">
+      {inPage ? (
+        <div className="dialog-actions">
+          {pushButton}
+          {pullButton}
+        </div>
+      ) : (
+        <>
+          <details className="sync-address">
+            <summary>{t('sync.serverAddress')}</summary>
+            <ServerForm initialUrl={status.hubUrl} deviceName={status.deviceName} connected />
+          </details>
+          {!pullOnly && <VersionHistory status={status} disabled={busy} />}
+          <div className="dialog-actions">
+            <span className="spacer" />
+            <button type="button" disabled={busy} onClick={closeSyncDialog}>
+              {t('sync.close')}
+            </button>
+            {pullButton}
+            {pushButton}
+          </div>
+        </>
+      )}
+      <div className="sync-disconnect-row">
         <button
           type="button"
-          className="sync-disconnect"
+          className="subtle sync-disconnect"
           disabled={busy}
           onClick={() => {
-            disconnect.mutate();
+            disconnect.reset();
+            setConfirm({ kind: 'disconnect' });
           }}
         >
           {t('sync.disconnect')}
         </button>
-        <span className="spacer" />
-        <button type="button" disabled={busy} onClick={closeSyncDialog}>
-          {t('sync.close')}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            doPull(false);
-          }}
-        >
-          {pull.isPending ? t('sync.pulling') : t('sync.pull')}
-        </button>
-        {!pullOnly && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              doPush(false);
-            }}
-          >
-            {push.isPending ? t('sync.pushing') : t('sync.push')}
-          </button>
-        )}
       </div>
     </div>
   );

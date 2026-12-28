@@ -1,15 +1,14 @@
 import { buildApp } from './app.js';
-import { authSettings, levelConfigPath, loadConfig } from './config.js';
+import { isWildcardHost, leftoverAuthSettings, levelConfigPath, loadConfig } from './config.js';
 import { hasUnversionedGraph, seedFirstVersion } from './seed.js';
 import { openDatabase } from './db/database.js';
 import { loadLevelConfig } from './levelConfig.js';
 import { DEFAULT_ENV_FILE, loadEnvFile } from './envFile.js';
 import { watchParent } from './watchParent.js';
 
-// Secrets live in the repo-root .env (gitignored); real env vars win over it.
+// Optional settings live in the repo-root .env (gitignored); real env vars win over it.
 const envFile = loadEnvFile(process.env.KM_ENV_FILE ?? DEFAULT_ENV_FILE);
 const config = loadConfig(process.env);
-const auth = authSettings(config); // throws (stops startup) if half-configured
 const levelPath = levelConfigPath(config);
 const level = loadLevelConfig(levelPath); // throws (stops startup) if the file is broken
 const db = openDatabase(config.KM_DB_PATH);
@@ -19,18 +18,29 @@ const app = await buildApp({
   // A concrete bind address (not a wildcard) is always a legitimate Host.
   allowedHosts: [
     ...config.KM_ALLOWED_HOSTS,
-    ...(['0.0.0.0', '::'].includes(config.KM_HOST) ? [] : [config.KM_HOST]),
+    ...(isWildcardHost(config.KM_HOST) ? [] : [config.KM_HOST]),
   ],
   logger: { level: config.KM_LOG_LEVEL },
   levelConfig: level.config,
-  auth: auth ?? undefined,
+  publicUrl: config.KM_PUBLIC_URL,
   hub: { keepVersions: config.KM_HUB_KEEP_VERSIONS },
 });
 if (envFile) app.log.info({ path: envFile }, 'Loaded .env');
-if (auth) {
-  app.log.info('Pairing a device needs the authenticator code');
-} else {
-  app.log.warn('KM_AUTH=off: anyone who can reach this server can pair a device and push');
+const leftovers = leftoverAuthSettings(process.env);
+if (leftovers.length > 0) {
+  app.log.warn(
+    { settings: leftovers },
+    'These settings are no longer used (no sign-in any more); access is protected by your ' +
+      'Tailscale network. You can delete them.',
+  );
+}
+// Docker publishes the port itself (on 127.0.0.1 by default, see compose.yaml).
+if (isWildcardHost(config.KM_HOST) && process.env.KM_IN_DOCKER !== '1') {
+  app.log.warn(
+    { host: config.KM_HOST },
+    'The hub has no sign-in and listens on every network: anyone who can reach this machine ' +
+      'can read and overwrite it. Keep KM_HOST=127.0.0.1 and use `tailscale serve` (INSTALL.md).',
+  );
 }
 app.log.info({ path: levelPath, source: level.source }, 'Level config loaded');
 const seeded = seedFirstVersion(db);

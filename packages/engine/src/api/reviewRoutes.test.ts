@@ -101,6 +101,24 @@ describe('GET /api/review: the day', () => {
     expect(digTitles(next)).toHaveLength(6); // the 2 left + those due again
   });
 
+  it('a dig card dug deep enough without Done still uses the quota up', async () => {
+    for (let i = 0; i < 8; i++) await node(`N${String(i)}`);
+    const first = await today();
+    expect(digTitles(first)).toHaveLength(6);
+    const dug = first.cards[0]?.node.id ?? '';
+    await digDeep(dug); // "Start 5 Whys" from the card, no Done
+    const after = await today();
+    expect(digTitles(after)).toHaveLength(5); // no refill from the 2 waiting
+    expect(after.cards.map((c) => c.node.id)).not.toContain(dug);
+    expect(after.answeredToday.dig).toBe(1);
+    expect(await today()).toEqual(after); // remembered across refetches
+
+    t.tick(DAY);
+    const next = await today();
+    expect(next.answeredToday.dig).toBe(0);
+    expect(digTitles(next)).toHaveLength(6);
+  });
+
   it("keeps yesterday's unanswered cards first, before newer candidates", async () => {
     for (let i = 1; i <= 6; i++) await node(`N${String(i)}`);
     expect(digTitles(await today())).toEqual(['N1', 'N2', 'N3', 'N4', 'N5', 'N6']);
@@ -138,6 +156,27 @@ describe('GET /api/review: link suggestions', () => {
     const again = (await today('?link=5')).cards.filter((c) => c.kind === 'link');
     expect(again).toHaveLength(1);
     expect(again[0]).toMatchObject({ step: 1 });
+  });
+});
+
+describe('link suggestions and the quota', () => {
+  it('linking a suggested pair uses the quota up: no new pair today', async () => {
+    for (let i = 0; i < 5; i++) await digDeep((await node(`D${String(i)}`)).id); // 10 pairs
+    const links = (await today()).cards.flatMap((c) =>
+      c.kind === 'link' ? [[c.node.id, c.other.id]] : [],
+    );
+    expect(links).toHaveLength(2);
+    for (const [fromId, toId] of links) {
+      await t.request('POST', '/api/edges', { fromId, toId, name: 'REL' }); // "Link them…", no Done
+    }
+    const after = await today();
+    expect(after.cards.filter((c) => c.kind === 'link')).toEqual([]);
+    expect(after.answeredToday.link).toBe(2);
+
+    t.tick(DAY);
+    const next = await today();
+    expect(next.cards.filter((c) => c.kind === 'link')).toHaveLength(2);
+    expect(next.answeredToday.link).toBe(0);
   });
 });
 

@@ -289,4 +289,14 @@ export const migrations: readonly string[] = [
     WHEN NEW.kind = 'link' AND NEW.node_id >= NEW.other_node_id
     BEGIN SELECT RAISE(ABORT, 'review_cards: link pair must be stored smaller id first'); END;
   `,
+
+  /* 14: no sign-in any more: the hub is reached over the owner's Tailscale
+        network. Supersedes the auth parts of 6-8 (sessions) and 10 (hub_devices,
+        sync_state.token): the tables go, and the token column (NOT NULL, so it
+        stays) is blanked. The link itself (hub_url, device_name, version, hash)
+        is kept. A hub binary from before this can't open the database. */ `
+  UPDATE sync_state SET token = '';
+  DROP TABLE IF EXISTS sessions;
+  DROP TABLE IF EXISTS hub_devices;
+  `,
 ];

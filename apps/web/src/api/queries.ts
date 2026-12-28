@@ -51,6 +51,8 @@ export const keys = {
   /** Under 'exp' (whys, content, node changes); links invalidate it too. */
   review: ['exp', 'review'] as const,
   sync: ['sync'] as const,
+  /** Under 'sync': a push or pull refreshes it too. */
+  hubVersions: ['sync', 'versions'] as const,
   whys: (nodeId: string) => ['whys', nodeId] as const,
 };
 
@@ -108,9 +110,19 @@ export function useSyncConnect() {
     mutationKey: keys.sync,
     meta: NOT_AN_EDIT,
     mutationFn: (input: SyncConnectInput) => api.sync.connect(input),
-    onSuccess: (status) => {
+    onSuccess: async (status) => {
       qc.setQueryData(keys.sync, status);
+      // Connecting saves the hub's level table.
+      await qc.invalidateQueries({ queryKey: keys.exp });
     },
+  });
+}
+
+/** The Test button: is there a hub at this address? Saves nothing (no mutation key: not sync). */
+export function useSyncProbe() {
+  return useMutation({
+    meta: NOT_AN_EDIT,
+    mutationFn: (hubUrl: string) => api.sync.probe(hubUrl),
   });
 }
 
@@ -136,6 +148,7 @@ export function useSyncPush() {
     },
     onSuccess: (status) => {
       qc.setQueryData(keys.sync, status);
+      void qc.invalidateQueries({ queryKey: keys.hubVersions });
     },
   });
 }
@@ -160,6 +173,42 @@ export function useSyncPull() {
         if (status.connected && status.synced) {
           sessionStorage.setItem(PULLED_NOTE_KEY, String(status.synced.version));
         }
+      } catch {
+        // No note after the reload; the data is there either way.
+      }
+      void reloadAfterClosing();
+    },
+  });
+}
+
+/** Shown after the reload that follows restoring a hub version. */
+export const RESTORED_NOTE_KEY = 'km.sync.restoredNote';
+
+/** The hub's kept versions (the Versions list in the Sync dialog; asked for when shown). */
+export const useHubVersions = (enabled: boolean) =>
+  useQuery({
+    queryKey: keys.hubVersions,
+    queryFn: api.sync.versions,
+    enabled,
+    retry: false,
+  });
+
+/**
+ * Replaces this device's data with an older hub version (saves pending edits
+ * first, like a pull), then reloads the page like a pull does.
+ */
+export function useSyncRestore() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: keys.sync,
+    meta: NOT_AN_EDIT,
+    mutationFn: async ({ version, force }: { version: number; force: boolean }) => {
+      await settleSaves(qc);
+      return api.sync.restore(version, force);
+    },
+    onSuccess: (_status, { version }) => {
+      try {
+        sessionStorage.setItem(RESTORED_NOTE_KEY, String(version));
       } catch {
         // No note after the reload; the data is there either way.
       }

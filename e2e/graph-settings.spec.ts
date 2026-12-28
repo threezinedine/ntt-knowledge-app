@@ -69,6 +69,34 @@ test.describe('graph settings', () => {
     await expect(gear).toBeFocused();
   });
 
+  test('shading draws the dots as spheres; on with a mouse, off on a touch screen', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    await api.createNode({ title: 'Round', position: { x: 0, y: 0 } });
+    await page.goto('/');
+    const canvas = page.getByTestId('graph-canvas');
+    const dot = page.locator('.react-flow__node', { hasText: 'Round' }).locator('.km-node');
+    await expect(dot).toBeVisible();
+    if (isMobile) {
+      // A coarse pointer: off by default (it costs the most there).
+      await expect(canvas).not.toHaveClass(/is-shaded/);
+      await expect(dot).toHaveCSS('background-image', 'none');
+      return;
+    }
+    await expect(canvas).toHaveClass(/is-shaded/);
+    await expect(dot).toHaveCSS('background-image', /radial-gradient/);
+
+    await page.getByRole('button', { name: 'Graph Settings' }).click();
+    const panel = page.getByRole('region', { name: 'Graph settings', exact: true });
+    await panel.getByRole('checkbox', { name: /3D shading/ }).uncheck();
+    await expect(canvas).not.toHaveClass(/is-shaded/);
+    await expect(dot).toHaveCSS('background-image', 'none');
+    // The dot's own colour stays (tag colours read it).
+    await expect(dot).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  });
+
   test('the phone app tunes the look on its own tab, not over the graph', async ({ page, api }) => {
     await api.createNode({ title: 'Solo', position: { x: 0, y: 0 } });
     await phoneWithCopy(page, api);

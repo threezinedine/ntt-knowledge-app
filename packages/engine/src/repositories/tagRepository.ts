@@ -48,7 +48,7 @@ export function createTagRepository(
       WHERE id = :id AND deleted_at IS NULL`,
   );
   const softDelete = db.prepare(
-    'UPDATE tags SET deleted_at = :ts, updated_at = :ts WHERE id = :id',
+    'UPDATE tags SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id',
   );
 
   function get(id: string): Tag | undefined {

@@ -12,9 +12,8 @@ export const API_ERROR_CODES = [
   'NOT_FOUND',
   'CONFLICT',
   'FORBIDDEN_HOST',
-  'UNAUTHORIZED',
   'FORBIDDEN',
-  'TOO_MANY_REQUESTS',
+  'UNSUPPORTED_MEDIA_TYPE',
   'PAYLOAD_TOO_LARGE',
   'BAD_REQUEST',
   'BAD_GATEWAY',
@@ -33,9 +32,6 @@ export const API_ERROR_REASONS = [
   'TAG_HAS_CHILDREN',
   'TAG_CYCLE',
   'TAG_LIMIT_REACHED',
-  'CODE_INVALID',
-  'CODE_USED',
-  'LOCKED_OUT',
   'READ_ONLY',
   /** Sync: the hub has a version this device hasn't pulled (push with force to overwrite). */
   'SYNC_BEHIND',
@@ -43,15 +39,19 @@ export const API_ERROR_REASONS = [
   'SYNC_LOCAL_CHANGES',
   'SYNC_NOT_CONNECTED',
   'HUB_UNREACHABLE',
-  /** The hub refused this device's token (removed, or the hub's data was reset). */
+  /** The hub asks for sign-in (an older hub, from before Tailscale): update it. */
   'HUB_DENIED',
-  /** That server isn't a hub (KM_HUB is off), or not a Knowledge Manager at all. */
+  /** That address isn't a Knowledge Manager hub (or an older one). */
   'HUB_NOT_ENABLED',
   /** The hub's snapshot is in a format this version can't read: update the app. */
   'HUB_INCOMPATIBLE',
   'HUB_EMPTY',
+  /** That version isn't in the hub's history any more (dropped as an old one). */
+  'HUB_VERSION_GONE',
   /** The hub refused this address in the Host header (its KM_ALLOWED_HOSTS). */
   'HUB_HOST_REFUSED',
+  /** The request reached the hub through Tailscale Funnel, which it refuses: turn Tailscale on. */
+  'HUB_FUNNEL',
   /** The hub answered with an error of its own (see its log). */
   'HUB_ERROR',
 ] as const;

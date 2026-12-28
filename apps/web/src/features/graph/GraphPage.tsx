@@ -1,5 +1,7 @@
 import { nodeTitleSchema } from '@km/core';
 import {
+  Background,
+  BackgroundVariant,
   ConnectionMode,
   ControlButton,
   Controls,
@@ -26,6 +28,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type ReactNode,
   type SubmitEvent,
 } from 'react';
@@ -49,7 +52,8 @@ import { SettingsIcon } from '../../components/icons';
 import { showToast } from '../../components/toast';
 import { CircleNode } from './CircleNode';
 import { useEdgeContextMenu } from './EdgeContextMenu';
-import { useGraphSettings } from './graphSettings';
+import { experimental3d } from './experimental3d';
+import { shadingOn, useGraphSettings } from './graphSettings';
 import { GraphSettingsPanel } from './GraphSettingsPanel';
 import { pushAway, type Circle } from './collide';
 import { useForceLayout } from './forceLayout';
@@ -60,7 +64,9 @@ import {
   toWikilinkEdges,
   type KmFlowEdge,
   type KmFlowNode,
+  type KmNodeData,
 } from './flowMapping';
+import { readViewport, writeViewport } from './viewportMemory';
 import { WikilinkEdge } from './WikilinkEdge';
 import { useTagColoring } from './useTagColoring';
 import {
@@ -72,6 +78,7 @@ import {
 import { graph3dFailure, type Graph3DFailure } from './graph3dData';
 import { RelationDialog } from './RelationDialog';
 import { useReadOnly } from '../readOnly';
+import { EmptyState } from '../sync/EmptyState';
 import { useNarrowScreen } from '../../hooks/narrowScreen';
 
 // three.js is big: only fetched when someone switches to 3D (and kept out of
@@ -81,19 +88,23 @@ const Graph3D = lazy(() => import('./Graph3D'));
 type GraphMode = '2d' | '3d';
 const MODE_KEY = 'km.graph.mode';
 const SETTINGS_OPEN_KEY = 'km.graph.settingsOpen';
-
 export function GraphPage() {
   const { t } = useI18n();
+  const [allow3d] = useState(experimental3d);
   const [mode, setModeState] = useState<GraphMode>(() =>
-    readJson(MODE_KEY) === '3d' ? '3d' : '2d',
+    allow3d && readJson(MODE_KEY) === '3d' ? '3d' : '2d',
   );
   const setMode = (m: GraphMode) => {
     setModeState(m);
     writeJson(MODE_KEY, m);
   };
-  useCommandHandler('km.graph.toggle3d', () => {
-    setMode(mode === '3d' ? '2d' : '3d');
-  });
+  useCommandHandler(
+    'km.graph.toggle3d',
+    () => {
+      setMode(mode === '3d' ? '2d' : '3d');
+    },
+    allow3d,
+  );
   const tip = useCommandTooltip('km.graph.toggle3d');
   // The settings panel sits beside the 2D canvas. Read-only (phone app) has its
   // own tab for the display settings instead, so the graph view stays clean.
@@ -153,20 +164,22 @@ export function GraphPage() {
         />
       )}
       {/* Two toggle buttons, not tabs: no tab panel or arrow keys to promise. */}
-      <div className="segmented graph-mode" role="group" aria-label={t('graph.mode')} {...tip}>
-        {(['2d', '3d'] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            aria-pressed={mode === m}
-            onClick={() => {
-              setMode(m);
-            }}
-          >
-            {t(m === '2d' ? 'graph.mode2d' : 'graph.mode3d')}
-          </button>
-        ))}
-      </div>
+      {allow3d && (
+        <div className="segmented graph-mode" role="group" aria-label={t('graph.mode')} {...tip}>
+          {(['2d', '3d'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => {
+                setMode(m);
+              }}
+            >
+              {t(m === '2d' ? 'graph.mode2d' : 'graph.mode3d')}
+            </button>
+          ))}
+        </div>
+      )}
       {mode === '3d' ? (
         <Graph3DBoundary
           fallback={(kind) => (
@@ -230,9 +243,12 @@ function GraphCanvas() {
   const navigate = useNavigate();
   const { t, errorText } = useI18n();
   const flow = useReactFlow<KmFlowNode, KmFlowEdge>();
+  // The view this tab left the graph at (e.g. before opening a node): shown
+  // again instead of a fresh fit. Read once, on mount.
+  const [savedViewport] = useState(readViewport);
   // Any view change the user asked for (a zoom, a fit, a reveal, a drag) keeps the
-  // auto layout's first-settle fit from overriding it.
-  const userMoved = useRef(false);
+  // auto layout's first-settle fit from overriding it. A restored view counts.
+  const userMoved = useRef(savedViewport !== null);
   /** A node the view should stay on while the dots are still settling (a reveal). */
   const followId = useRef<string | null>(null);
   const takeView = () => {
@@ -425,9 +441,40 @@ function GraphCanvas() {
   useEffect(() => {
     if (!graph.data || dragging) return;
     const snapshot = graph.data;
-    setNodes((prev) => toFlowNodes(snapshot.nodes, snapshot.edges, prev, sizes, auto, tagColoring));
+    const ariaLabelOf = (d: KmNodeData) =>
+      t('graph.nodeLabel', { title: d.label, type: d.nodeType, count: d.links });
+    setNodes((prev) =>
+      toFlowNodes(snapshot.nodes, snapshot.edges, prev, sizes, auto, tagColoring, ariaLabelOf),
+    );
     setEdges((prev) => toFlowEdges(snapshot.edges, prev));
-  }, [graph.data, dragging, setNodes, setEdges, sizes, auto, tagColoring]);
+  }, [graph.data, dragging, setNodes, setEdges, sizes, auto, tagColoring, t]);
+
+  const openNode = (id: string) => void navigate(`/nodes/${id}`);
+  // Read-only devices (the phone) open a dot with one tap; a pan that started
+  // on a dot ends in a click too, so a press that moved isn't a tap.
+  const pressAt = useRef<{ x: number; y: number } | null>(null);
+  const wasTap = (event: { clientX: number; clientY: number }) => {
+    const at = pressAt.current;
+    return at === null || Math.hypot(event.clientX - at.x, event.clientY - at.y) < 8;
+  };
+  // Enter on a focused dot (Tab moves through them), or with one dot selected.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter' || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    // Anything else that takes Enter itself (links, menu items, a focused edge) keeps it.
+    if (
+      target.closest(
+        'input, textarea, select, button, a, [role="menuitem"], [contenteditable="true"], .react-flow__edge',
+      )
+    )
+      return;
+    const focused = target.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+    const selected = nodes.filter((n) => n.selected);
+    const id = focused ?? (selected.length === 1 ? selected[0]?.id : undefined);
+    if (id === undefined) return;
+    event.preventDefault();
+    openNode(id);
+  };
 
   const adjacency = useMemo(() => buildAdjacency(edges), [edges]);
   const highlight = useMemo<GraphHighlight>(
@@ -447,8 +494,14 @@ function GraphCanvas() {
 
   return (
     <div
-      className={`graph-page${dragging ? ' is-dragging' : ''}`}
+      className={`graph-page graph-main${dragging ? ' is-dragging' : ''}${
+        shadingOn(settings, nodes.length) ? ' is-shaded' : ''
+      }`}
       data-testid="graph-canvas"
+      onKeyDown={onKeyDown}
+      onPointerDownCapture={(e) => {
+        pressAt.current = { x: e.clientX, y: e.clientY };
+      }}
       style={
         {
           '--node-label-size': `${String(settings.nodeLabelSize)}px`,
@@ -498,6 +551,10 @@ function GraphCanvas() {
             onMoveStart={(event) => {
               if (event) takeView(); // a pan or zoom by hand, not a fitView of ours
             }}
+            onMoveEnd={(event, viewport) => {
+              // Only views the user chose: a fit of ours is redone anyway.
+              if (event) writeViewport(viewport);
+            }}
             onNodeDragStart={(_event, _node, dragged) => {
               takeView();
               setDragging(true);
@@ -528,7 +585,12 @@ function GraphCanvas() {
               pushedNow.current = new Map();
               movePositions.mutate({ items }); // failures show in the panel below
             }}
-            onNodeDoubleClick={(_event, node) => void navigate(`/nodes/${node.id}`)}
+            onNodeClick={(event, node) => {
+              if (readOnly && wasTap(event)) openNode(node.id);
+            }}
+            onNodeDoubleClick={(_event, node) => {
+              openNode(node.id);
+            }}
             onEdgeDoubleClick={(_event, edge) => {
               if (!readOnly && edge.type !== 'wikilink') setRenamingId(edge.id);
             }}
@@ -550,10 +612,12 @@ function GraphCanvas() {
                 event.clientY,
               );
             }}
-            fitView
+            {...(savedViewport ? { defaultViewport: savedViewport } : { fitView: true })}
             fitViewOptions={fitViewOptions}
             minZoom={0.1}
           >
+            {/* A dotted floor under the dots (the main graph only, not the local one). */}
+            <Background variant={BackgroundVariant.Dots} color="var(--graph-grid)" gap={24} />
             {/* Our own buttons: translated labels and shortcut tooltips. */}
             <Controls
               showZoom={false}
@@ -582,8 +646,8 @@ function GraphCanvas() {
               zoomable
               nodeColor={(n) => n.data.color}
               nodeBorderRadius={999}
-              bgColor="#1a1a1e"
-              maskColor="rgb(10 10 12 / 60%)"
+              bgColor="var(--minimap-bg)"
+              maskColor="var(--minimap-mask)"
             />
             {/* One stacked panel: separate panels overlap (and steal taps) on narrow screens. */}
             <Panel position="top-left" className="graph-panel">
@@ -604,7 +668,9 @@ function GraphCanvas() {
                   {t('graph.deleteLinkFailed', { error: errorText(deleteEdge.error) })}
                 </p>
               )}
-              {graph.data?.nodes.length === 0 && <p className="muted">{t('graph.empty')}</p>}
+              {graph.data?.nodes.length === 0 && (
+                <EmptyState text="graph.empty" readOnlyText="graph.emptyReadOnly" />
+              )}
             </Panel>
           </ReactFlow>
         </EdgeRenameContext>

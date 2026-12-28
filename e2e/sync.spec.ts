@@ -1,4 +1,4 @@
-import type { HubLatest, HubVersion } from '@km/core';
+import type { HubLatest, HubVersion, SyncStatus } from '@km/core';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, hubUrl, openSync, showNodeList, test } from './fixtures';
 
@@ -15,29 +15,28 @@ async function connectInUi(page: Page): Promise<void> {
   await openSync(page);
   const dialog = syncDialog(page);
   await dialog.getByLabel('Hub address').fill(hubUrl());
+  await dialog.getByText('Advanced').click();
   await dialog.getByLabel('Name of this device').fill('Desk');
-  await dialog.getByRole('button', { name: 'Connect' }).click();
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(dialog.getByText('Not synced yet')).toBeVisible();
 }
 
 /**
  * Another device pushes a version: the hub's newest snapshot with one node
- * renamed, as if edited elsewhere.
+ * renamed, as if edited elsewhere. No sign-in: it just names itself.
  */
 async function otherDevicePushes(request: APIRequestContext, title: string): Promise<HubVersion> {
-  const pair = await request.post('/api/hub/pair', { data: { code: '', name: 'Laptop' } });
-  const { token } = (await pair.json()) as { token: string };
-  const auth = { authorization: `Bearer ${token}` };
-  const latest = (await (
-    await request.get('/api/hub/latest', { headers: auth })
-  ).json()) as HubLatest;
+  const latest = (await (await request.get('/api/hub/latest')).json()) as HubLatest;
   const node = latest.snapshot.tables.nodes.find((n) => n.deleted_at === null);
   if (!node) throw new Error('no live node in the hub version');
   node.title = title;
   node.updated_at += 1;
   const res = await request.post('/api/hub/versions', {
-    headers: auth,
-    data: { baseVersion: latest.head.version, snapshot: latest.snapshot },
+    data: {
+      baseVersion: latest.head.version,
+      snapshot: latest.snapshot,
+      deviceName: 'Laptop',
+    },
   });
   expect(res.status()).toBe(201);
   return (await res.json()) as HubVersion;
@@ -60,6 +59,7 @@ test.describe('sync with a hub', () => {
     await dialog.getByRole('button', { name: 'Push anyway' }).click();
     await expect(page.locator('.toast', { hasText: 'Pushed' })).toBeVisible();
     await expect(dialog.getByText('No changes since then')).toBeVisible();
+    await expect(dialog.getByText('Up to date: nothing to push or pull.')).toBeVisible();
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(indicator(page)).toHaveAccessibleName(/^Up to date with the hub/);
   });
@@ -112,6 +112,14 @@ test.describe('sync with a hub', () => {
     await page.goto('/');
     await openSync(page);
     const dialog = syncDialog(page);
+    // Both sides changed: explained, and neither button put forward.
+    await expect(dialog.getByText(/^Both sides changed/)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Pull', exact: true })).not.toHaveClass(
+      /primary/,
+    );
+    await expect(dialog.getByRole('button', { name: 'Push', exact: true })).not.toHaveClass(
+      /primary/,
+    );
     await dialog.getByRole('button', { name: 'Pull', exact: true }).click();
     await expect(
       dialog.getByRole('heading', { name: 'Replace this device’s changes?' }),
@@ -127,12 +135,99 @@ test.describe('sync with a hub', () => {
     await expect(indicator(page)).toHaveAccessibleName(/^Up to date with the hub/);
   });
 
+  test('restore an older hub version, then push it as the newest', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'The version history is in the desktop Sync dialog only.');
+    const node = await api.createNode({ title: 'Before' });
+    await api.publishToHub();
+    const mine = (await (await page.request.get('/api/sync/status')).json()) as SyncStatus;
+    if (!mine.connected || !mine.synced) throw new Error('not synced');
+    const older = mine.synced.version;
+    await otherDevicePushes(page.request, 'After');
+    expect((await page.request.post('/api/sync/pull', { data: { force: false } })).status()).toBe(
+      200,
+    );
+    expect((await api.getNode(node.id)).title).toBe('After');
+
+    await page.goto('/');
+    await openSync(page);
+    const dialog = syncDialog(page);
+    await dialog.getByText('Version history').click();
+    await dialog
+      .getByRole('button', { name: `Restore version ${String(older)}`, exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('heading', { name: `Restore version ${String(older)}?` }),
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Restore', exact: true }).click();
+
+    // The page reloads with the restored data, which reads as not pushed yet.
+    await expect(page.locator('.toast', { hasText: 'Restored version' })).toBeVisible();
+    expect((await api.getNode(node.id)).title).toBe('Before');
+    await expect(indicator(page)).toHaveAccessibleName(/^Changes not pushed yet/);
+
+    // A plain push (no "overwrite?" question) makes it the newest version.
+    await openSync(page);
+    await syncDialog(page).getByRole('button', { name: 'Push', exact: true }).click();
+    await expect(page.locator('.toast', { hasText: 'Pushed' })).toBeVisible();
+  });
+
+  test('restoring over changes here asks once, then reloads without "Leave site?"', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'The version history is in the desktop Sync dialog only.');
+    const node = await api.createNode({ title: 'Kept on the hub' });
+    await api.publishToHub();
+    const mine = (await (await page.request.get('/api/sync/status')).json()) as SyncStatus;
+    if (!mine.connected || !mine.synced) throw new Error('not synced');
+    const older = mine.synced.version;
+    await otherDevicePushes(page.request, 'Newer elsewhere');
+    expect((await page.request.post('/api/sync/pull', { data: { force: false } })).status()).toBe(
+      200,
+    );
+    // A change the hub doesn't have.
+    expect(
+      (
+        await page.request.patch(`/api/nodes/${node.id}`, { data: { title: 'Unpushed edit' } })
+      ).status(),
+    ).toBe(200);
+
+    // The reload after a restore is on purpose: no beforeunload prompt.
+    const dialogs: string[] = [];
+    page.on('dialog', (d) => {
+      dialogs.push(d.type());
+      void d.accept();
+    });
+
+    await page.goto('/');
+    await openSync(page);
+    const dialog = syncDialog(page);
+    await dialog.getByText('Version history').click();
+    await dialog
+      .getByRole('button', { name: `Restore version ${String(older)}`, exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('heading', { name: `Restore version ${String(older)}?` }),
+    ).toBeVisible();
+    await expect(dialog.getByText(/restoring replaces them/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Restore', exact: true }).click();
+
+    await expect(page.locator('.toast', { hasText: 'Restored version' })).toBeVisible();
+    expect((await api.getNode(node.id)).title).toBe('Kept on the hub');
+    expect(dialogs).toEqual([]);
+  });
+
   test('a wrong hub address says so', async ({ page }) => {
     await page.goto('/');
     await openSync(page);
     const dialog = syncDialog(page);
     await dialog.getByLabel('Hub address').fill('http://127.0.0.1:9');
-    await dialog.getByRole('button', { name: 'Connect' }).click();
+    await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(dialog.getByRole('alert')).toHaveText(/Can’t reach the hub/);
   });
 });

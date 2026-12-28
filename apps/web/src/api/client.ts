@@ -1,6 +1,5 @@
 import type {
   ApiErrorBody,
-  AuthStatus,
   CreateEdgeInput,
   CreateNodeInput,
   CreateTagInput,
@@ -15,7 +14,10 @@ import type {
   LocalGraph,
   NodePositionsInput,
   NodeEdges,
+  HubConfig,
+  HubVersionList,
   SyncConnectInput,
+  SyncProbeResult,
   SyncStatus,
   Tag,
   TaggableKind,
@@ -145,11 +147,33 @@ export const api = {
     push: (force: boolean) => request<SyncStatus>('POST', '/sync/push', { force }),
     pull: (force: boolean) => request<SyncStatus>('POST', '/sync/pull', { force }),
     disconnect: () => request<undefined>('DELETE', '/sync'),
-  },
-  auth: {
-    status: () => request<AuthStatus>('GET', '/auth/status'),
+    /** The hub's kept versions, newest first. */
+    versions: () => request<HubVersionList>('GET', '/sync/versions'),
+    /** Replaces this device's data with an older hub version (desktop only). */
+    restore: (version: number, force: boolean) =>
+      request<SyncStatus>('POST', '/sync/restore', { version, force }),
+    /** Is there a hub at this address? Saves nothing. */
+    probe: (hubUrl: string) => request<SyncProbeResult>('GET', `/sync/probe${qs({ hubUrl })}`),
   },
 };
+
+/**
+ * The address the hub's operator wants browsers to use (KM_PUBLIC_URL), asked
+ * of the server this page came from; null when unset or unreachable. Used on
+ * an insecure address, before the engine starts.
+ */
+export async function hubPublicUrl(): Promise<string | null> {
+  try {
+    const res = await fetch('/api/hub/config', { headers: { accept: 'application/json' } });
+    if (!res.ok) return null;
+    const config = (await res.json()) as Partial<HubConfig>;
+    return typeof config.publicUrl === 'string' && /^https?:\/\//.test(config.publicUrl)
+      ? config.publicUrl
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

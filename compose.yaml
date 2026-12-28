@@ -1,12 +1,14 @@
 # Usage: docker compose up -d --build   →  http://localhost:4317
 #
+# The hub has no sign-in. Keep it published on 127.0.0.1 (the default) and let
+# Tailscale bring it to your other devices, on the host:
+#   tailscale serve --bg 4317     →  https://<machine>.<tailnet>.ts.net
+# Never set KM_PUBLISH_ADDR=0.0.0.0, and never use `tailscale funnel`.
+#
 # Optional env (shell or a .env file next to this file):
 #   KM_PORT=4317                  host port
-#   KM_PUBLISH_ADDR=127.0.0.1     set to 0.0.0.0 to reach it from other devices on the LAN
-#   KM_ALLOWED_HOSTS=192.168.1.20 required with 0.0.0.0: the PC's LAN IP / hostname
-#
-# Pairing devices (on by default) takes the code for KM_TOTP_SECRET from the same
-# .env, created on the host with `npm run auth:setup`. KM_AUTH=off: no code (local only).
+#   KM_ALLOWED_HOSTS=             extra hostnames (*.ts.net and IP addresses are allowed already)
+#   KM_PUBLIC_URL=                the https://…ts.net address, offered to browsers on insecure ones
 services:
   km:
     build: .
@@ -18,9 +20,8 @@ services:
       - '${KM_PUBLISH_ADDR:-127.0.0.1}:${KM_PORT:-4317}:4317'
     environment:
       KM_ALLOWED_HOSTS: ${KM_ALLOWED_HOSTS:-}
+      KM_PUBLIC_URL: ${KM_PUBLIC_URL:-}
       KM_LOG_LEVEL: ${KM_LOG_LEVEL:-info}
-      KM_AUTH: ${KM_AUTH:-totp}
-      KM_TOTP_SECRET: ${KM_TOTP_SECRET:-}
       KM_HUB_KEEP_VERSIONS: ${KM_HUB_KEEP_VERSIONS:-100}
     volumes:
       # The hub's versions (km.sqlite) and, if you add one, level-config.json.

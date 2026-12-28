@@ -3,10 +3,14 @@ import {
   snapshotSchema,
   type ApiErrorReason,
   type HubVersion,
+  type HubVersionInfo,
+  type HubVersionList,
+  type Snapshot,
   type SyncConnectInput,
+  type SyncProbeResult,
   type SyncStatus,
 } from '@km/core';
-import type { Database } from '../database.js';
+import { transaction, type Database } from '../database.js';
 import { AppError, ConflictError, ForbiddenError } from '../errors.js';
 import type { Repositories } from '../repositories/index.js';
 import {
@@ -18,7 +22,7 @@ import {
   snapshotHash,
 } from '../repositories/snapshotRepository.js';
 import type { SyncLink } from '../repositories/syncRepository.js';
-import { HubClient, type FetchLike } from './hubClient.js';
+import { HubClient, hubError, type FetchLike } from './hubClient.js';
 
 export interface SyncServiceOptions {
   db: Database;
@@ -26,12 +30,35 @@ export interface SyncServiceOptions {
   fetch: FetchLike;
   /** The name offered for this device when connecting (e.g. "Chrome on Windows"). */
   suggestedName: string;
-  /** The phone app: pairs as a device that may pull, never push. */
+  /**
+   * The phone app: it may pull, never push, and its copy is never edited, so
+   * it never has changes of its own (a pull never asks first). Enforced here,
+   * on the device: the hub can't tell devices apart.
+   */
   pullOnly?: boolean;
 }
 
+/** The reasons a probe reports; anything else from the hub reads as "not a hub". */
+const PROBE_REASONS: ReadonlySet<ApiErrorReason> = new Set([
+  'HUB_UNREACHABLE',
+  'HUB_HOST_REFUSED',
+  'HUB_NOT_ENABLED',
+  'HUB_INCOMPATIBLE',
+  'HUB_DENIED',
+  'HUB_FUNNEL',
+  'HUB_ERROR',
+]);
+
+/** A version's identity, without the extras a list adds (its size). */
+const toVersion = ({ version, hash, createdAt, deviceName }: HubVersion): HubVersion => ({
+  version,
+  hash,
+  createdAt,
+  deviceName,
+});
+
 /**
- * This device's side of sync (see @km/core sync.ts): pair with a hub, push
+ * This device's side of sync (see @km/core sync.ts): link to a hub, push
  * this device's data as the hub's newest version, or pull the newest version
  * over this device's data. Both refuse to overwrite silently: the caller
  * passes `force` once the user has confirmed.
@@ -43,7 +70,7 @@ export function createSyncService({
   suggestedName,
   pullOnly = false,
 }: SyncServiceOptions) {
-  const client = (link: SyncLink) => new HubClient(link.hubUrl, link.token, fetch);
+  const client = (link: SyncLink) => new HubClient(link.hubUrl, fetch);
 
   const requireLink = (): SyncLink => {
     const link = repos.sync.get();
@@ -52,8 +79,10 @@ export function createSyncService({
     return link;
   };
 
-  const isChanged = (link: SyncLink, hash: string, empty: boolean) =>
-    link.synced === null ? !empty : link.synced.hash !== hash;
+  const isChanged = (link: SyncLink, hash: string, empty: boolean) => {
+    if (pullOnly) return false; // its copy is only ever replaced by pulls
+    return link.synced === null ? !empty : link.synced.hash !== hash;
+  };
 
   // The status poll (every minute, per tab) mustn't re-read the whole graph.
   let hashCache: { fingerprint: string; hash: string; empty: boolean } | null = null;
@@ -81,13 +110,15 @@ export function createSyncService({
   };
 
   /**
-   * Never synced (just connected, or a restored backup), but the data is
-   * exactly the hub's newest version: that is in sync, not a conflict.
-   * So GET /api/sync/status may write, even for a read-only session: only
-   * this device's own sync_state, never the graph.
+   * This device's data is exactly the hub's newest version: that is in sync,
+   * whatever was last recorded (never synced, a push whose answer was lost,
+   * another device pushed the same data). So GET /api/sync/status may write,
+   * even for a read-only session: only this device's own sync_state, never
+   * the graph.
    */
   const adoptIfSame = (link: SyncLink, hub: HubVersion | null, hash: string): SyncLink => {
-    if (link.synced !== null || hub === null || hub.hash !== hash) return link;
+    if (hub === null || hub.hash !== hash) return link;
+    if (link.synced?.version === hub.version && link.synced.hash === hub.hash) return link;
     repos.sync.markSynced(hub);
     return { ...link, synced: hub };
   };
@@ -135,26 +166,35 @@ export function createSyncService({
     }
   };
 
-  /** Tells the hub to forget a token (best effort: offline, it just stays valid). */
-  const revoke = async (link: SyncLink) => {
+  /**
+   * Is there a hub this version can sync with at `hubUrl`? Asks for its head
+   * and its config; saves nothing. Errors keep the hub client's reasons (one
+   * of PROBE_REASONS); any other failure reads as "not a hub".
+   */
+  async function check(hubUrl: string) {
+    const hub = new HubClient(hubUrl, fetch);
     try {
-      await client(link).revokeSelf();
-    } catch {
-      // The hub's owner can still remove it: npm run hub:devices.
+      const head = await hub.head();
+      const config = await hub.config();
+      return { head, config };
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      if (error.reason !== undefined && PROBE_REASONS.has(error.reason)) throw error;
+      throw new AppError(502, 'BAD_GATEWAY', error.message, undefined, 'HUB_NOT_ENABLED');
     }
-  };
+  }
+
+  async function probe(hubUrl: string): Promise<SyncProbeResult> {
+    const { head } = await check(hubUrl);
+    return { head };
+  }
 
   async function connect(input: SyncConnectInput): Promise<SyncStatus> {
-    const hubUrl = input.hubUrl;
-    const { token } = await new HubClient(hubUrl, null, fetch).pair({
-      code: input.code,
-      name: input.deviceName,
-      readOnly: pullOnly,
-    });
-    const previous = repos.sync.get();
-    repos.sync.connect(hubUrl, input.deviceName, token);
-    if (previous) await revoke(previous); // one live token per device
-    await saveHubConfig(requireLink());
+    const { config } = await check(input.hubUrl);
+    // Another address keeps what was last synced (see syncRepository.setHubUrl).
+    if (repos.sync.get()) repos.sync.setHubUrl(input.hubUrl, input.deviceName);
+    else repos.sync.connect(input.hubUrl, input.deviceName);
+    repos.settings.set('levelConfig', JSON.stringify(config.levelConfig));
     return status();
   }
 
@@ -167,67 +207,139 @@ export function createSyncService({
       baseHash: link.synced?.hash ?? null,
       force,
       snapshot,
+      deviceName: link.deviceName,
     });
     // The hub hashes the same canonical JSON; a mismatch means a bug, not a race.
     if (version.hash !== hash) {
       throw new AppError(502, 'BAD_GATEWAY', 'The hub stored different data than was sent');
     }
     repos.sync.markSynced(version);
-    return statusOf(requireLink(), false, version, null);
+    // Read again: an edit may have landed while the hub answered (another tab).
+    const now = localHash();
+    const after = requireLink();
+    return statusOf(after, isChanged(after, now.hash, now.empty), version, null);
   }
 
-  async function pull(force: boolean): Promise<SyncStatus> {
-    const link = requireLink();
+  /** Refuses to replace this device's unpushed changes unless forced; returns its hash now. */
+  const guardLocal = (link: SyncLink, force: boolean, verb: string): string => {
     const mine = local(link);
     if (mine.changed && !force) {
       throw new ConflictError(
         'SYNC_LOCAL_CHANGES',
-        'This device has changes the hub does not; pulling would replace them',
+        `This device has changes the hub does not; ${verb} would replace them`,
       );
     }
-    const latest = await client(link).latest();
-    const raw = latest.snapshot as { format?: unknown } | undefined;
-    if (raw?.format !== SNAPSHOT_FORMAT) {
+    return mine.hash;
+  };
+
+  /** A snapshot from the hub, checked: readable by this version, and the data its hash names. */
+  const checkSnapshot = (raw: unknown, hash: string) => {
+    const format = (raw as { format?: unknown } | null | undefined)?.format;
+    if (format !== SNAPSHOT_FORMAT) {
       throw new AppError(
         502,
         'BAD_GATEWAY',
-        `The hub's data is in format ${String(raw?.format)}; this version reads ${SNAPSHOT_FORMAT}`,
+        `The hub's data is in format ${String(format)}; this version reads ${SNAPSHOT_FORMAT}`,
         undefined,
         'HUB_INCOMPATIBLE',
       );
     }
-    const snapshot = snapshotSchema.parse(latest.snapshot);
-    if (snapshotHash(canonicalSnapshotJson(snapshot)) !== latest.head.hash) {
+    const snapshot = snapshotSchema.parse(raw);
+    if (snapshotHash(canonicalSnapshotJson(snapshot)) !== hash) {
       throw new AppError(502, 'BAD_GATEWAY', 'The hub sent data that does not match its hash');
     }
+    return snapshot;
+  };
+
+  /**
+   * Replaces this device's data with `snapshot` (hash `hash`) and records
+   * `syncedTo` as the last synced version, all in one transaction (a crash
+   * can't leave new data with the old baseline). `before` is this device's
+   * hash when the caller checked it, before awaiting the hub.
+   */
+  const replaceLocal = (
+    link: SyncLink,
+    before: string,
+    snapshot: Snapshot,
+    hash: string,
+    syncedTo: HubVersion,
+    force: boolean,
+    verb: string,
+  ) => {
     // Look again: an edit may have landed while the hub answered (another tab).
     // From here on nothing awaits, so nothing else can slip in.
     const fresh = local(link);
-    if (fresh.hash !== mine.hash && !force) {
+    if (fresh.hash !== before && !force && !pullOnly) {
       throw new ConflictError(
         'SYNC_LOCAL_CHANGES',
-        'This device changed while pulling; pulling would replace that change',
+        `This device changed while ${verb}; ${verb} would replace that change`,
       );
     }
-    if (fresh.hash !== latest.head.hash) {
-      replaceWithSnapshot(db, snapshot);
-      repos.wikilinks.forgetPending();
-      hashCache = null;
-    }
-    repos.sync.markSynced(latest.head);
+    transaction(db, () => {
+      if (fresh.hash !== hash) {
+        replaceWithSnapshot(db, snapshot);
+        repos.wikilinks.forgetPending();
+      }
+      repos.sync.markSynced(syncedTo);
+    });
+    hashCache = null;
+  };
+
+  async function pull(force: boolean): Promise<SyncStatus> {
+    const link = requireLink();
+    const before = guardLocal(link, force, 'pulling');
+    const latest = await client(link).latest();
+    const snapshot = checkSnapshot(latest.snapshot, latest.head.hash);
+    replaceLocal(link, before, snapshot, latest.head.hash, latest.head, force, 'pulling');
     await saveHubConfig(link);
     return statusOf(requireLink(), false, latest.head, null);
   }
 
+  /** The hub's kept versions, newest first. */
+  async function versions(): Promise<HubVersionList> {
+    return { versions: await client(requireLink()).versions() };
+  }
+
+  /**
+   * Replaces this device's data with an older hub version (the same checks
+   * as a pull), then records the hub's *newest* version as synced: the device
+   * reads as changed, and a plain push makes the restored data the newest
+   * version (older ones stay in the history). Desktop only.
+   */
+  async function restore(version: number, force: boolean): Promise<SyncStatus> {
+    if (pullOnly) throw new ForbiddenError('READ_ONLY', 'This device can only pull');
+    const link = requireLink();
+    const before = guardLocal(link, force, 'restoring');
+    const hub = client(link);
+    const kept = await hub.versions();
+    const target = kept.find((v) => v.version === version);
+    // The hub's head is its highest number, whatever order the list came in.
+    const head = kept.reduce<HubVersionInfo | undefined>(
+      (best, v) => (best === undefined || v.version > best.version ? v : best),
+      undefined,
+    );
+    if (!target || !head) {
+      // The same answer as a version pruned between the list and the fetch.
+      throw hubError('HUB_VERSION_GONE', `The hub doesn't keep version ${String(version)}`);
+    }
+    const snapshot = checkSnapshot(await hub.version(version), target.hash);
+    replaceLocal(link, before, snapshot, target.hash, toVersion(head), force, 'restoring');
+    const now = localHash();
+    const after = requireLink();
+    return statusOf(after, isChanged(after, now.hash, now.empty), toVersion(head), null);
+  }
+
   return {
     status,
+    probe,
     connect,
     push,
     pull,
-    disconnect: async () => {
-      const link = repos.sync.get();
+    versions,
+    restore,
+    /** This device forgets the hub; its own copy stays. */
+    disconnect: () => {
       repos.sync.disconnect();
-      if (link) await revoke(link);
     },
   };
 }

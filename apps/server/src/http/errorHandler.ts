@@ -32,7 +32,12 @@ export function registerErrorHandler(app: FastifyInstance): void {
     // Fastify's own 4xx errors (malformed JSON, body too large, ...).
     const statusCode = 'statusCode' in error ? error.statusCode : undefined;
     if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) {
-      const code = statusCode === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST';
+      const code =
+        statusCode === 413
+          ? 'PAYLOAD_TOO_LARGE'
+          : statusCode === 415
+            ? 'UNSUPPORTED_MEDIA_TYPE'
+            : 'BAD_REQUEST';
       return reply.status(statusCode).send(body(code, error.message));
     }
 

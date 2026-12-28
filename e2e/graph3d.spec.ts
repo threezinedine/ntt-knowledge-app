@@ -1,6 +1,13 @@
 import { expect, test } from './fixtures';
 
 test.describe('3D graph', () => {
+  // Parked: production builds offer it only with the experimental flag.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('km.experimental3d', '1');
+    });
+  });
+
   test('switches to 3D, remembers it, and Shift+3 switches back', async ({ page, api }) => {
     const a = await api.createNode({ title: 'Sun', position: { x: 0, y: 0 } });
     const b = await api.createNode({ title: 'Earth', position: { x: 300, y: 0 } });

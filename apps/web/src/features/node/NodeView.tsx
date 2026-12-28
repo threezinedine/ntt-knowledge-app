@@ -1,10 +1,19 @@
 import type { EdgeWithNeighbor, GraphNode } from '@km/core';
-import { Link } from 'react-router';
+import { useRef } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { useNodeEdges } from '../../api/queries';
+import { ArrowLeftIcon, LinkInIcon, LinkOutIcon } from '../../components/icons';
+import { useNarrowScreen } from '../../hooks/narrowScreen';
 import { useI18n } from '../../i18n/context';
 import { WikiMarkdown } from './WikiMarkdown';
 import { TagChip } from '../tags/TagChip';
 import { sortTagIds, useTagIndex } from '../tags/useTagIndex';
+
+/** Did the app itself get here (so Back stays in the app)? React Router keeps an index. */
+function canGoBack(): boolean {
+  const state = window.history.state as { idx?: unknown } | null;
+  return typeof state?.idx === 'number' && state.idx > 0;
+}
 
 /** A node to read, not edit (read-only mode, e.g. the phone app). */
 export function NodeView({ node }: { node: GraphNode }) {
@@ -13,12 +22,41 @@ export function NodeView({ node }: { node: GraphNode }) {
   const edges = useNodeEdges(node.id);
   const tags = sortTagIds(node.tagIds, index);
   const props = Object.entries(node.props);
+  const narrow = useNarrowScreen();
+  const navigate = useNavigate();
+  const linksRef = useRef<HTMLElement>(null);
+  const linkCount = edges.data ? edges.data.outgoing.length + edges.data.incoming.length : null;
 
   return (
     <div className="node-page node-view">
       <section className="node-main">
+        {narrow && (
+          <button
+            type="button"
+            className="subtle node-view-back"
+            onClick={() => {
+              if (canGoBack()) void navigate(-1);
+              else void navigate('/');
+            }}
+          >
+            <ArrowLeftIcon size={16} />
+            {t('nodeView.back')}
+          </button>
+        )}
         <span className="node-type">{node.type}</span>
         <h1 className="node-view-title">{node.title}</h1>
+        {linkCount !== null && linkCount > 0 && (
+          <button
+            type="button"
+            className="subtle node-view-jump"
+            onClick={() => {
+              linksRef.current?.scrollIntoView({ block: 'start' });
+              linksRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            {t('nodeView.linked', { count: linkCount })}
+          </button>
+        )}
         {tags.length > 0 && (
           <div className="tag-chips" role="group" aria-label={t('tags.heading')}>
             {tags.map((tag) => (
@@ -31,7 +69,12 @@ export function NodeView({ node }: { node: GraphNode }) {
         </article>
       </section>
       <aside className="node-side">
-        <section className="panel" aria-label={t('links.heading')}>
+        <section
+          ref={linksRef}
+          tabIndex={-1}
+          className="panel node-view-links"
+          aria-label={t('links.heading')}
+        >
           <h3>{t('links.heading')}</h3>
           {edges.isError && <p className="error">{errorText(edges.error)}</p>}
           {edges.data && (
@@ -59,20 +102,26 @@ export function NodeView({ node }: { node: GraphNode }) {
   );
 }
 
+/** One row per link, big enough to tap: direction, relation, the node at the other end. */
 function LinkList(props: { label: string; items: EdgeWithNeighbor[]; outgoing?: boolean }) {
   const { t } = useI18n();
+  const Icon = props.outgoing ? LinkOutIcon : LinkInIcon;
   return (
     <div className="edge-group">
       <h4>{props.label}</h4>
       {props.items.length === 0 ? (
         <p className="muted">{t('links.none')}</p>
       ) : (
-        <ul className="edge-list" data-testid={`edges-${props.outgoing ? 'outgoing' : 'incoming'}`}>
+        <ul className="link-rows" data-testid={`edges-${props.outgoing ? 'outgoing' : 'incoming'}`}>
           {props.items.map(({ edge, neighbor }) => (
             <li key={edge.id}>
-              {!props.outgoing && <Link to={`/nodes/${neighbor.id}`}>{neighbor.title}</Link>}
-              <span className="relation">—[{edge.name}]→</span>
-              {props.outgoing && <Link to={`/nodes/${neighbor.id}`}>{neighbor.title}</Link>}
+              <Link className="link-row" to={`/nodes/${neighbor.id}`}>
+                <Icon size={16} className="link-row-dir" />
+                {/* The icon is only seen: say the direction in the link's name too. */}
+                <span className="visually-hidden">{props.label}: </span>
+                <span className="relation-chip">{edge.name}</span>
+                <span className="link-row-title">{neighbor.title}</span>
+              </Link>
             </li>
           ))}
         </ul>

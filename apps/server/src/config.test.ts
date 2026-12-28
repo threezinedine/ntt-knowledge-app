@@ -2,30 +2,38 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { authSettings, loadConfig } from './config.js';
-import { loadEnvFile, setEnvValues } from './envFile.js';
+import { isWildcardHost, leftoverAuthSettings, loadConfig } from './config.js';
+import { loadEnvFile } from './envFile.js';
 
-const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'; // 160 bits
-
-describe('authSettings', () => {
-  it('is null with KM_AUTH=off', () => {
-    expect(authSettings(loadConfig({ KM_AUTH: 'off' }))).toBeNull();
+describe('loadConfig', () => {
+  it('still reads an old .env with the sign-in settings', () => {
+    const config = loadConfig({ KM_AUTH: 'totp', KM_TOTP_SECRET: 'JBSWY3DP' });
+    expect(config.KM_HOST).toBe('127.0.0.1');
+    expect(leftoverAuthSettings({ KM_AUTH: 'off', KM_TOTP_SECRET: 'x' })).toEqual([
+      'KM_AUTH',
+      'KM_TOTP_SECRET',
+    ]);
+    expect(leftoverAuthSettings({})).toEqual([]);
   });
 
-  it('is on by default, and refuses to start without a usable secret', () => {
-    expect(() => authSettings(loadConfig({}))).toThrow(/KM_TOTP_SECRET is missing.*auth:setup/);
-    expect(() => authSettings(loadConfig({ KM_TOTP_SECRET: 'not base32!' }))).toThrow(
-      /not valid base32/,
+  it('splits KM_ALLOWED_HOSTS and checks KM_PUBLIC_URL', () => {
+    expect(loadConfig({ KM_ALLOWED_HOSTS: ' km.lan, *.home.arpa ,' }).KM_ALLOWED_HOSTS).toEqual([
+      'km.lan',
+      '*.home.arpa',
+    ]);
+    expect(loadConfig({}).KM_PUBLIC_URL).toBeUndefined();
+    expect(loadConfig({ KM_PUBLIC_URL: '' }).KM_PUBLIC_URL).toBeUndefined();
+    expect(loadConfig({ KM_PUBLIC_URL: 'https://pc.tail1.ts.net' }).KM_PUBLIC_URL).toBe(
+      'https://pc.tail1.ts.net',
     );
-    expect(() => authSettings(loadConfig({ KM_TOTP_SECRET: 'JBSWY3DP' }))).toThrow(/too short/);
+    expect(() => loadConfig({ KM_PUBLIC_URL: 'not a url' })).toThrow();
   });
 
-  it('decodes the secret', () => {
-    expect(authSettings(loadConfig({ KM_TOTP_SECRET: SECRET }))?.totpSecret).toHaveLength(20);
-  });
-
-  it('rejects an unknown mode (e.g. the old "google")', () => {
-    expect(() => loadConfig({ KM_AUTH: 'google' })).toThrow();
+  it('knows wildcard bind addresses', () => {
+    expect(isWildcardHost('0.0.0.0')).toBe(true);
+    expect(isWildcardHost('::')).toBe(true);
+    expect(isWildcardHost('127.0.0.1')).toBe(false);
+    expect(isWildcardHost('100.101.102.103')).toBe(false);
   });
 });
 
@@ -38,16 +46,5 @@ describe('loadEnvFile', () => {
     expect(loadEnvFile(file, env)).toBe(file);
     expect(env).toEqual({ A: 'from-shell', B: 'quoted value' });
     expect(loadEnvFile(join(dir, 'nope'), env)).toBeNull();
-  });
-});
-
-describe('setEnvValues', () => {
-  it('replaces live lines in place, keeps comments, appends new keys', () => {
-    const before = '# Sign-in\n# KM_AUTH=totp\nKM_AUTH=off\nOTHER=1\r\n';
-    expect(setEnvValues(before, { KM_AUTH: 'totp', KM_TOTP_SECRET: 'ABC' })).toBe(
-      '# Sign-in\n# KM_AUTH=totp\nKM_AUTH=totp\nOTHER=1\nKM_TOTP_SECRET=ABC\n',
-    );
-    expect(setEnvValues('', { A: '1' })).toBe('A=1\n');
-    expect(setEnvValues('KM_TOTP_SECRET=\n', { KM_TOTP_SECRET: 'X' })).toBe('KM_TOTP_SECRET=X\n');
   });
 });

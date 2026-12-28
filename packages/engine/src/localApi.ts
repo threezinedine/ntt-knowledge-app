@@ -15,13 +15,14 @@ import {
   reviewQuerySchema,
   syncActionInputSchema,
   syncConnectInputSchema,
+  syncProbeQuerySchema,
+  syncRestoreInputSchema,
   updateEdgeInputSchema,
   updateNodeInputSchema,
   updateTagInputSchema,
   updateWhySessionInputSchema,
   wikilinkSyncInputSchema,
   type ApiErrorBody,
-  type AuthStatus,
   type GraphSnapshot,
   type LevelConfig,
   type NodeExp,
@@ -208,18 +209,17 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
   add('POST', '/sync/connect', ({ body }) => sync.connect(syncConnectInputSchema.parse(body)));
   add('POST', '/sync/push', ({ body }) => sync.push(syncActionInputSchema.parse(body ?? {}).force));
   add('POST', '/sync/pull', ({ body }) => sync.pull(syncActionInputSchema.parse(body ?? {}).force));
-  add('DELETE', '/sync', async () => {
-    await sync.disconnect();
+  add('GET', '/sync/probe', ({ query }) => sync.probe(syncProbeQuerySchema.parse(query).hubUrl));
+  // The hub's version history, and restoring one (desktop only: not a sync write).
+  add('GET', '/sync/versions', () => sync.versions());
+  add('POST', '/sync/restore', ({ body }) => {
+    const input = syncRestoreInputSchema.parse(body);
+    return sync.restore(input.version, input.force);
+  });
+  add('DELETE', '/sync', () => {
+    sync.disconnect();
     return undefined;
   });
-
-  // Nothing to sign in to: the data is on this device. (Sync pairs with the hub.)
-  add('GET', '/auth/status', (): AuthStatus => ({
-    enabled: false,
-    signedIn: false,
-    expiresAt: null,
-    readOnly,
-  }));
 
   return async function handle(request: LocalRequest): Promise<LocalResponse> {
     const [pathname = '', search = ''] = request.path.split('?');

@@ -1,8 +1,11 @@
+import { gunzipSync } from 'node:zlib';
 import {
+  SNAPSHOT_FORMAT,
   snapshotSchema,
   type ApiErrorBody,
   type GraphNode,
   type HubVersion,
+  type HubVersionList,
   type ReviewToday,
   type Snapshot,
   type SyncStatus,
@@ -16,7 +19,6 @@ import {
 } from '@km/engine';
 import { createTestApp as createDevice, type TestApp as Device } from '@km/engine/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { base32Decode, hotp, stepAt } from '../auth/totp.js';
 import { seedFirstVersion } from '../seed.js';
 import { createTestApp, injectFetch, type TestApp as Hub } from '../testing/testApp.js';
 
@@ -24,7 +26,6 @@ import { createTestApp, injectFetch, type TestApp as Hub } from '../testing/test
 // the one server, the hub.
 
 const HUB_URL = 'http://hub.test:4317';
-const SECRET = base32Decode('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP');
 
 let hub: Hub;
 let a: Device;
@@ -42,7 +43,7 @@ afterEach(async () => {
 });
 
 const connect = (t: Device, deviceName: string) =>
-  t.request<SyncStatus>('POST', '/api/sync/connect', { hubUrl: HUB_URL, code: '', deviceName });
+  t.request<SyncStatus>('POST', '/api/sync/connect', { hubUrl: HUB_URL, deviceName });
 const status = async (t: Device) => (await t.request<SyncStatus>('GET', '/api/sync/status')).body;
 const push = (t: Device, force = false) =>
   t.request<SyncStatus & ApiErrorBody>('POST', '/api/sync/push', { force });
@@ -186,7 +187,6 @@ describe('sync through a hub', () => {
     });
     const res = await c.request<ApiErrorBody>('POST', '/api/sync/connect', {
       hubUrl: HUB_URL,
-      code: '',
       deviceName: 'X',
     });
     expect(res.status).toBe(502);
@@ -209,7 +209,6 @@ describe('sync through a hub', () => {
   it('validates the hub address', async () => {
     const res = await a.request('POST', '/api/sync/connect', {
       hubUrl: 'ftp://x',
-      code: '',
       deviceName: 'X',
     });
     expect(res.status).toBe(400);
@@ -217,58 +216,73 @@ describe('sync through a hub', () => {
 });
 
 describe('the hub', () => {
-  const pair = (t: Device, code = '', readOnly = false) =>
-    t.request<{ token: string } & ApiErrorBody>('POST', '/api/hub/pair', {
-      code,
-      name: 'Phone',
-      readOnly,
-    });
-  const asDevice = (token: string) => ({ authorization: `Bearer ${token}` });
+  const pushRaw = (payload: object, headers: Record<string, string> = {}) =>
+    hub.app.inject({ method: 'POST', url: '/api/hub/versions', headers, payload });
 
-  it('needs a device token for everything but pairing', async () => {
-    const res = await hub.app.inject({ method: 'GET', url: '/api/hub/head' });
-    expect(res.statusCode).toBe(401);
-    expect(res.json<ApiErrorBody>().error.reason).toBe('HUB_DENIED');
-    const bad = await hub.app.inject({
+  it('answers head, latest and pushes without any sign-in', async () => {
+    const head = await hub.app.inject({ method: 'GET', url: '/api/hub/head' });
+    expect(head.statusCode).toBe(200);
+    expect(head.json()).toEqual({
+      app: 'knowledge-manager',
+      snapshotFormat: SNAPSHOT_FORMAT,
+      head: null,
+    });
+    const pushed = await pushRaw({ baseVersion: null, snapshot: readSnapshot(a.db) });
+    expect(pushed.statusCode).toBe(201);
+    const latest = await hub.app.inject({ method: 'GET', url: '/api/hub/latest' });
+    expect(latest.statusCode).toBe(200);
+    // A leftover token from an older app is simply ignored.
+    const old = await hub.app.inject({
       method: 'GET',
       url: '/api/hub/head',
-      headers: asDevice('x'),
+      headers: { authorization: 'Bearer old-token' },
     });
-    expect(bad.statusCode).toBe(401);
+    expect(old.statusCode).toBe(200);
   });
 
-  it('pairs only with the authenticator code when sign-in is on', async () => {
-    const guarded = await createTestApp({
-      hub: { keepVersions: 10 },
-      auth: { totpSecret: SECRET },
+  it('records the device name a push brings, or "Unknown device"', async () => {
+    await createNode(a, 'One');
+    const unnamed = await pushRaw({ baseVersion: null, snapshot: readSnapshot(a.db) });
+    expect(unnamed.statusCode).toBe(201);
+    expect(unnamed.json<HubVersion>().deviceName).toBe('Unknown device');
+    await createNode(a, 'Two');
+    const named = await pushRaw({
+      baseVersion: 1,
+      snapshot: readSnapshot(a.db),
+      deviceName: 'Laptop',
     });
-    expect((await pair(guarded, '000000')).status).toBe(401);
-    const code = hotp(SECRET, stepAt(1_700_000_000_000));
-    const ok = await pair(guarded, code);
-    expect(ok.status).toBe(201);
-    // The token works without any session cookie.
-    const head = await guarded.app.inject({
-      method: 'GET',
-      url: '/api/hub/head',
-      headers: asDevice(ok.body.token),
-    });
-    expect(head.json()).toEqual({ head: null });
-    await guarded.close();
+    expect(named.statusCode).toBe(201);
+    expect(named.json<HubVersion>().deviceName).toBe('Laptop');
+    expect(hub.db.prepare('SELECT device_id FROM hub_versions').all()).toEqual([
+      { device_id: 'device' },
+      { device_id: 'device' },
+    ]);
   });
 
-  it('a read-only device may pull but not push', async () => {
-    const { token } = (await pair(hub, '', true)).body;
-    const res = await hub.app.inject({
-      method: 'POST',
-      url: '/api/hub/versions',
-      headers: asDevice(token),
-      payload: { baseVersion: null, snapshot: readSnapshot(a.db) },
+  it('a device’s push carries its name', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'Named');
+    expect(connected((await push(a)).body).synced?.deviceName).toBe('PC A');
+  });
+
+  it('says what it is in head and config', async () => {
+    const config = await hub.request<{ app: string; snapshotFormat: string; publicUrl?: string }>(
+      'GET',
+      '/api/hub/config',
+    );
+    expect(config.body).toMatchObject({
+      app: 'knowledge-manager',
+      snapshotFormat: SNAPSHOT_FORMAT,
     });
-    expect(res.statusCode).toBe(403);
+    expect(config.body.publicUrl).toBeUndefined();
+    const withUrl = await createTestApp({ publicUrl: 'https://pc.tail1.ts.net' });
+    expect(
+      (await withUrl.request<{ publicUrl: string }>('GET', '/api/hub/config')).body.publicUrl,
+    ).toBe('https://pc.tail1.ts.net');
+    await withUrl.close();
   });
 
   it('refuses a card that points at a missing node', async () => {
-    const { token } = (await pair(hub)).body;
     const snapshot = readSnapshot(a.db);
     snapshot.tables.review_cards.push({
       id: 'card',
@@ -281,25 +295,14 @@ describe('the hub', () => {
       updated_at: 0,
       deleted_at: null,
     });
-    const res = await hub.app.inject({
-      method: 'POST',
-      url: '/api/hub/versions',
-      headers: asDevice(token),
-      payload: { baseVersion: null, snapshot },
-    });
+    const res = await pushRaw({ baseVersion: null, snapshot });
     expect(res.statusCode).toBe(400);
   });
 
   it('refuses a snapshot that would not load', async () => {
-    const { token } = (await pair(hub)).body;
     const snapshot = readSnapshot(a.db);
     snapshot.tables.node_layouts.push({ node_id: 'missing', pos_x: 1, pos_y: 2, updated_at: 1 });
-    const res = await hub.app.inject({
-      method: 'POST',
-      url: '/api/hub/versions',
-      headers: asDevice(token),
-      payload: { baseVersion: null, snapshot },
-    });
+    const res = await pushRaw({ baseVersion: null, snapshot });
     expect(res.statusCode).toBe(400);
     expect(hub.db.prepare('SELECT COUNT(*) AS n FROM hub_versions').get()).toEqual({ n: 0 });
   });
@@ -308,15 +311,87 @@ describe('the hub', () => {
     await connect(a, 'PC A');
     await createNode(a, 'Zip');
     await push(a);
-    const { token } = (await pair(hub)).body;
     const res = await hub.app.inject({
       method: 'GET',
       url: '/api/hub/latest',
-      headers: { ...asDevice(token), 'accept-encoding': 'gzip' },
+      headers: { 'accept-encoding': 'gzip' },
     });
     expect(res.headers['content-encoding']).toBe('gzip');
     const head = (await status(a)) as { hub: HubVersion };
     expect(head.hub.version).toBe(1);
+  });
+});
+
+describe('connecting', () => {
+  it('a probe finds the hub and saves nothing', async () => {
+    const res = await a.request<{ head: HubVersion | null }>(
+      'GET',
+      `/api/sync/probe?hubUrl=${encodeURIComponent(HUB_URL)}`,
+    );
+    expect(res).toEqual({ status: 200, body: { head: null } });
+    expect((await status(a)).connected).toBe(false);
+    expect(a.db.prepare('SELECT COUNT(*) AS n FROM sync_state').get()).toEqual({ n: 0 });
+    expect(a.db.prepare('SELECT COUNT(*) AS n FROM device_settings').get()).toEqual({ n: 0 });
+  });
+
+  it('a probe says why an address is no hub', async () => {
+    const probe = async (t: Device, hubUrl = HUB_URL) =>
+      (await t.request<ApiErrorBody>('GET', `/api/sync/probe?hubUrl=${encodeURIComponent(hubUrl)}`))
+        .body.error.reason;
+    expect(await probe(a, 'http://unreachable:1')).toBe('HUB_UNREACHABLE');
+    const answering = (status: number, body: unknown) =>
+      createDevice({
+        fetch: () => Promise.resolve(new Response(JSON.stringify(body), { status })),
+      });
+    const cases: [number, unknown, string][] = [
+      [200, { head: null }, 'HUB_NOT_ENABLED'], // an older hub, or something else
+      [
+        200,
+        { app: 'knowledge-manager', snapshotFormat: 'km-snapshot/99', head: null },
+        'HUB_INCOMPATIBLE',
+      ],
+      [403, { error: { code: 'FORBIDDEN_HOST', message: 'x' } }, 'HUB_HOST_REFUSED'],
+      [401, { error: { code: 'UNAUTHORIZED', message: 'x' } }, 'HUB_DENIED'],
+      [403, { error: { code: 'FORBIDDEN', reason: 'HUB_FUNNEL', message: 'x' } }, 'HUB_FUNNEL'],
+      [500, { error: { code: 'INTERNAL_ERROR', message: 'x' } }, 'HUB_ERROR'],
+      [502, 'Bad gateway', 'HUB_NOT_ENABLED'], // a proxy's own page, not a hub's error
+    ];
+    for (const [code, body, reason] of cases) {
+      const t = await answering(code, body);
+      expect(await probe(t), reason).toBe(reason);
+      expect(t.db.prepare('SELECT COUNT(*) AS n FROM sync_state').get()).toEqual({ n: 0 });
+      await t.close();
+    }
+  });
+
+  it('connecting to another address keeps what was last synced, unpushed edits too', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'Pushed');
+    await push(a);
+    await createNode(a, 'Not pushed yet');
+    const res = await a.request<SyncStatus>('POST', '/api/sync/connect', {
+      hubUrl: 'http://km-hub.tail1234.ts.net',
+      deviceName: 'PC A renamed',
+    });
+    expect(res.status).toBe(200);
+    const s = connected(res.body);
+    expect(s).toMatchObject({
+      hubUrl: 'http://km-hub.tail1234.ts.net',
+      deviceName: 'PC A renamed',
+      localChanged: true,
+    });
+    expect(s.synced?.version).toBe(1);
+    expect(a.db.prepare('SELECT token FROM sync_state').get()).toEqual({ token: '' });
+  });
+
+  it('a failed connect leaves the link as it was', async () => {
+    await connect(a, 'PC A');
+    const res = await a.request<ApiErrorBody>('POST', '/api/sync/connect', {
+      hubUrl: 'http://unreachable:1',
+      deviceName: 'X',
+    });
+    expect(res.status).toBe(502);
+    expect(connected(await status(a)).hubUrl).toBe(HUB_URL);
   });
 });
 
@@ -390,21 +465,12 @@ describe('sync review fixes', () => {
     expect(s.synced?.version).toBe(1);
   });
 
-  it('disconnecting and reconnecting leave no old token working', async () => {
+  it('disconnecting forgets the hub and keeps the local copy', async () => {
     await connect(a, 'PC A');
-    const first = a.db.prepare('SELECT token FROM sync_state').get() as { token: string };
-    await connect(a, 'PC A again');
-    const second = a.db.prepare('SELECT token FROM sync_state').get() as { token: string };
-    const head = (token: string) =>
-      hub.app.inject({
-        method: 'GET',
-        url: '/api/hub/head',
-        headers: { authorization: `Bearer ${token}` },
-      });
-    expect((await head(first.token)).statusCode).toBe(401);
-    expect((await head(second.token)).statusCode).toBe(200);
+    await createNode(a, 'Stays');
     await a.request('DELETE', '/api/sync');
-    expect((await head(second.token)).statusCode).toBe(401);
+    expect(a.db.prepare('SELECT COUNT(*) AS n FROM sync_state').get()).toEqual({ n: 0 });
+    expect(await titles(a)).toEqual(['Stays']);
   });
 
   it('a hub error without a reason is a state, not a failed status', async () => {
@@ -455,34 +521,46 @@ describe('sync review fixes', () => {
     expect(res.body.error.reason).toBe('SYNC_BEHIND');
   });
 
-  it('an empty pairing code doesn’t spend the owner’s wrong-code budget', async () => {
-    const guarded = await createTestApp({
-      hub: { keepVersions: 10 },
-      auth: { totpSecret: SECRET },
-    });
-    for (let i = 0; i < 12; i++) {
-      const res = await guarded.request('POST', '/api/hub/pair', { code: '', name: 'X' });
-      expect(res.status).toBe(401);
-    }
-    const ok = await guarded.request('POST', '/api/hub/pair', {
-      code: hotp(SECRET, stepAt(1_700_000_000_000)),
-      name: 'X',
-    });
-    expect(ok.status).toBe(201);
-    await guarded.close();
-  });
-
   it('a pull-only device (the phone) pulls but never pushes', async () => {
     await connect(a, 'PC A');
     await createNode(a, 'For the phone');
     await push(a);
-    const phone = await createDevice({ fetch, readOnly: true });
+    const calls: string[] = [];
+    const phone = await createDevice({
+      fetch: (url, init) => {
+        calls.push(` `);
+        return fetch(url, init);
+      },
+      readOnly: true,
+    });
     expect((await connect(phone, 'Phone')).status).toBe(200);
     expect((await pull(phone)).status).toBe(200);
     expect(await titles(phone)).toEqual(['For the phone']);
-    expect((await push(phone)).status).toBe(403);
+    calls.length = 0;
+    const refused = await push(phone);
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.reason).toBe('READ_ONLY');
+    expect(calls).toEqual([]); // refused on the device: the hub never hears of it
     // Its own copy can't be edited either.
     expect((await phone.request('POST', '/api/nodes', { title: 'x' })).status).toBe(403);
+    await phone.close();
+  });
+
+  it('a pull-only device never has changes of its own, so a pull never asks', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'One');
+    await push(a);
+    const phone = await createDevice({ fetch, readOnly: true });
+    await connect(phone, 'Phone');
+    await pull(phone);
+    // Its copy differs anyway (say, a half-finished pull before an upgrade).
+    phone.db.prepare("UPDATE nodes SET title = 'Drifted'").run();
+    expect(connected(await status(phone)).localChanged).toBe(false);
+    await createNode(a, 'Two');
+    await push(a);
+    const res = await pull(phone);
+    expect(res.status).toBe(200);
+    expect(await titles(phone)).toEqual(['One', 'Two']);
     await phone.close();
   });
 
@@ -496,6 +574,20 @@ describe('sync review fixes', () => {
     await old.close();
   });
 
+  it('a push based on a newer version than a device knows is refused, unless it is the same data', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'Same');
+    await push(a); // v1
+    // Another device with the same data and no baseline (it never synced).
+    const same = await hub.app.inject({
+      method: 'POST',
+      url: '/api/hub/versions',
+      payload: { baseVersion: null, snapshot: readSnapshot(a.db) },
+    });
+    expect(same.statusCode).toBe(200);
+    expect(same.json<HubVersion>().version).toBe(1);
+  });
+
   it('gives devices the level table', async () => {
     const res = await hub.request<{ levelConfig: { expPerNode: number } }>(
       'GET',
@@ -503,5 +595,237 @@ describe('sync review fixes', () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.levelConfig.expPerNode).toBe(10);
+  });
+});
+
+describe('idempotent push and status', () => {
+  it('a push whose answer was lost: the retry and the status read as in sync', async () => {
+    const inner = injectFetch(() => hub.app);
+    let lose = true;
+    const c = await createDevice({
+      fetch: async (url, init) => {
+        const res = await inner(url, init);
+        if (lose && init.method === 'POST' && url.endsWith('/api/hub/versions')) {
+          lose = false;
+          throw new TypeError('connection reset'); // the hub stored it; the answer is gone
+        }
+        return res;
+      },
+    });
+    await connect(c, 'PC C');
+    await createNode(c, 'Once');
+    const lost = await push(c);
+    expect(lost.status).toBe(502);
+    expect(lost.body.error.reason).toBe('HUB_UNREACHABLE');
+
+    const retry = await push(c);
+    expect(retry.status).toBe(200);
+    expect(connected(retry.body)).toMatchObject({ localChanged: false });
+    expect(connected(retry.body).synced?.version).toBe(1);
+    expect(hub.db.prepare('SELECT COUNT(*) AS n FROM hub_versions').get()).toEqual({ n: 1 });
+    await c.close();
+  });
+
+  it('after a lost answer, the status alone adopts the hub’s version', async () => {
+    const inner = injectFetch(() => hub.app);
+    let lose = true;
+    const c = await createDevice({
+      fetch: async (url, init) => {
+        const res = await inner(url, init);
+        if (lose && init.method === 'POST' && url.endsWith('/api/hub/versions')) {
+          lose = false;
+          throw new TypeError('connection reset');
+        }
+        return res;
+      },
+    });
+    await connect(c, 'PC C');
+    await createNode(c, 'Once');
+    await push(c);
+    const s = connected(await status(c));
+    expect(s).toMatchObject({ localChanged: false, problem: null });
+    expect(s.synced?.version).toBe(1);
+    await c.close();
+  });
+
+  it('a device whose data equals a newer hub version counts as synced', async () => {
+    await connect(a, 'PC A');
+    await connect(b, 'PC B');
+    await createNode(a, 'One');
+    await push(a); // v1
+    await pull(b);
+    await createNode(a, 'Two');
+    await push(a); // v2
+    replaceWithSnapshot(b.db, readSnapshot(a.db)); // b got v2's data another way
+    const s = connected(await status(b));
+    expect(s).toMatchObject({ localChanged: false });
+    expect(s.synced?.version).toBe(2);
+  });
+
+  it('a push reports an edit that landed while the hub answered', async () => {
+    const inner = injectFetch(() => hub.app);
+    let pause: (() => Promise<void>) | null = null;
+    const c = await createDevice({
+      fetch: async (url, init) => {
+        if (init.method === 'POST' && url.endsWith('/api/hub/versions') && pause) {
+          const p = pause;
+          pause = null;
+          await p();
+        }
+        return inner(url, init);
+      },
+    });
+    await connect(c, 'PC C');
+    await createNode(c, 'Pushed');
+    pause = async () => {
+      await createNode(c, 'Typed meanwhile');
+    };
+    const res = await push(c);
+    expect(res.status).toBe(200);
+    expect(connected(res.body)).toMatchObject({ localChanged: true });
+    expect(connected(await status(c))).toMatchObject({ localChanged: true });
+    await c.close();
+  });
+
+  it('notices a delete in the same millisecond as the last write (fixed clock)', async () => {
+    await connect(a, 'PC A');
+    const node = await createNode(a, 'Gone soon');
+    await push(a);
+    expect(connected(await status(a)).localChanged).toBe(false);
+    // The test clock doesn't move: the delete has the node's own timestamp.
+    await a.request('DELETE', `/api/nodes/${node.id}`);
+    expect(connected(await status(a)).localChanged).toBe(true);
+  });
+});
+
+describe('hub version history', () => {
+  const pushTitles = async (...list: string[]) => {
+    await connect(a, 'PC A');
+    for (const title of list) {
+      await createNode(a, title);
+      await push(a);
+    }
+  };
+
+  it('lists the kept versions, newest first, without the data', async () => {
+    await pushTitles('One', 'Two');
+    const res = await hub.app.inject({ method: 'GET', url: '/api/hub/versions' });
+    expect(res.statusCode).toBe(200);
+    const { versions } = res.json<HubVersionList>();
+    expect(versions.map((v) => v.version)).toEqual([2, 1]);
+    expect(versions[0]).toMatchObject({ deviceName: 'PC A' });
+    expect(versions[0]?.sizeBytes).toBeGreaterThan(0);
+    expect(versions[0]?.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('sends one version’s snapshot, gzipped as stored when asked', async () => {
+    await pushTitles('One', 'Two');
+    const list = (
+      await hub.app.inject({ method: 'GET', url: '/api/hub/versions' })
+    ).json<HubVersionList>();
+    const v1 = list.versions.find((v) => v.version === 1);
+    const plain = await hub.app.inject({ method: 'GET', url: '/api/hub/versions/1' });
+    expect(plain.statusCode).toBe(200);
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(snapshotHash(plain.body)).toBe(v1?.hash);
+
+    const zipped = await hub.app.inject({
+      method: 'GET',
+      url: '/api/hub/versions/1',
+      headers: { 'accept-encoding': 'gzip' },
+    });
+    expect(zipped.headers['content-encoding']).toBe('gzip');
+    const stored = hub.db.prepare('SELECT snapshot FROM hub_versions WHERE version = 1').get() as {
+      snapshot: Uint8Array;
+    };
+    expect(Buffer.compare(zipped.rawPayload, Buffer.from(stored.snapshot))).toBe(0);
+    expect(gunzipSync(zipped.rawPayload).toString('utf8')).toBe(plain.body);
+  });
+
+  it('says when a version is not kept (or not a number)', async () => {
+    await pushTitles('One');
+    const gone = await hub.app.inject({ method: 'GET', url: '/api/hub/versions/99' });
+    expect(gone.statusCode).toBe(404);
+    expect(gone.json<ApiErrorBody>().error.reason).toBe('HUB_VERSION_GONE');
+    const bad = await hub.app.inject({ method: 'GET', url: '/api/hub/versions/abc' });
+    expect(bad.statusCode).toBe(400);
+  });
+});
+
+describe('restoring a hub version', () => {
+  const restore = (t: Device, version: number, force = false) =>
+    t.request<SyncStatus & ApiErrorBody>('POST', '/api/sync/restore', { version, force });
+
+  it('lists the hub’s versions on the device', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'One');
+    await push(a);
+    const res = await a.request<HubVersionList>('GET', '/api/sync/versions');
+    expect(res.status).toBe(200);
+    expect(res.body.versions.map((v) => v.version)).toEqual([1]);
+  });
+
+  it('replaces this device’s data; a plain push makes it the newest version', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'One');
+    await push(a); // v1
+    await createNode(a, 'Two');
+    await push(a); // v2
+
+    const res = await restore(a, 1);
+    expect(res.status).toBe(200);
+    expect(await titles(a)).toEqual(['One']);
+    const s = connected(res.body);
+    expect(s).toMatchObject({ localChanged: true });
+    expect(s.synced?.version).toBe(2); // the hub's newest: a push needs no force
+    expect(connected(await status(a))).toMatchObject({ localChanged: true });
+
+    const pushed = await push(a);
+    expect(pushed.status).toBe(200);
+    expect(connected(pushed.body).synced?.version).toBe(3);
+    await connect(b, 'PC B');
+    await pull(b);
+    expect(await titles(b)).toEqual(['One']);
+  });
+
+  it('asks first before replacing unpushed changes', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'One');
+    await push(a); // v1
+    await createNode(a, 'Two');
+    await push(a); // v2
+    await createNode(a, 'Not pushed');
+
+    const refused = await restore(a, 1);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.reason).toBe('SYNC_LOCAL_CHANGES');
+    expect(await titles(a)).toEqual(['Not pushed', 'One', 'Two']);
+
+    expect((await restore(a, 1, true)).status).toBe(200);
+    expect(await titles(a)).toEqual(['One']);
+  });
+
+  it('a version the hub no longer keeps says so', async () => {
+    await connect(a, 'PC A');
+    for (const title of ['1', '2', '3', '4']) {
+      await createNode(a, title);
+      await push(a);
+    }
+    const res = await restore(a, 1); // keepVersions is 3
+    // A hub-side answer, as when it goes between the list and the fetch.
+    expect(res.status).toBe(502);
+    expect(res.body.error.reason).toBe('HUB_VERSION_GONE');
+  });
+
+  it('is refused on a pull-only device (the phone)', async () => {
+    await connect(a, 'PC A');
+    await createNode(a, 'One');
+    await push(a);
+    const phone = await createDevice({ fetch, readOnly: true });
+    await connect(phone, 'Phone');
+    const res = await restore(phone, 1);
+    expect(res.status).toBe(403);
+    expect(res.body.error.reason).toBe('READ_ONLY');
+    await phone.close();
   });
 });

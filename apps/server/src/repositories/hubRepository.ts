@@ -1,14 +1,13 @@
-import { gunzipSync, gzipSync } from 'node:zlib';
-import { SNAPSHOT_FORMAT, type HubVersion } from '@km/core';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
+import { SNAPSHOT_FORMAT, type HubVersion, type HubVersionInfo } from '@km/core';
 import { transaction, type RepoContext } from '@km/engine';
-import { hashToken, newSessionToken } from './sessionRepository.js';
 
-/** A device paired with this hub. */
-export interface HubDevice {
-  id: string;
-  name: string;
-  readOnly: boolean;
-}
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+
+/** A snapshot's canonical JSON as the hub stores it (off the event loop: snapshots can be big). */
+export const compressSnapshot = (json: string): Promise<Buffer> => gzipAsync(json);
 
 interface VersionRow {
   version: number;
@@ -24,30 +23,22 @@ const toVersion = (row: VersionRow): HubVersion => ({
   deviceName: row.device_name,
 });
 
+/** The hub can't tell devices apart (no sign-in): every version's device_id is this. */
+const DEVICE_ID = 'device';
+
 export type HubRepository = ReturnType<typeof createHubRepository>;
 
-/** The hub's side of sync: paired devices and the numbered versions. */
-export function createHubRepository({ db, now, newId }: RepoContext) {
-  const insertDevice = db.prepare(
-    `INSERT INTO hub_devices (id, name, token_hash, read_only, created_at, updated_at)
-     VALUES (:id, :name, :token_hash, :read_only, :ts, :ts)`,
-  );
-  const selectDevice = db.prepare(
-    'SELECT id, name, read_only FROM hub_devices WHERE token_hash = ? AND deleted_at IS NULL',
-  );
-  const softDeleteDevice = db.prepare(
-    'UPDATE hub_devices SET deleted_at = :ts, updated_at = :ts WHERE id = :id AND deleted_at IS NULL',
-  );
-  const selectDevices = db.prepare(
-    `SELECT id, name, read_only, created_at FROM hub_devices
-      WHERE deleted_at IS NULL ORDER BY created_at`,
-  );
+/** The hub's side of sync: the numbered versions. */
+export function createHubRepository({ db, now }: RepoContext) {
   const VERSION_COLUMNS = 'version, hash, created_at, device_name';
   const selectHead = db.prepare(
     `SELECT ${VERSION_COLUMNS} FROM hub_versions ORDER BY version DESC LIMIT 1`,
   );
-  const selectHeadSnapshot = db.prepare(
-    `SELECT ${VERSION_COLUMNS}, format, snapshot FROM hub_versions ORDER BY version DESC LIMIT 1`,
+  const selectAll = db.prepare(
+    `SELECT ${VERSION_COLUMNS}, size_bytes FROM hub_versions ORDER BY version DESC`,
+  );
+  const selectSnapshot = db.prepare(
+    `SELECT ${VERSION_COLUMNS}, snapshot FROM hub_versions WHERE version = ?`,
   );
   const insertVersion = db.prepare(
     `INSERT INTO hub_versions
@@ -61,63 +52,46 @@ export function createHubRepository({ db, now, newId }: RepoContext) {
     return row ? toVersion(row) : null;
   }
 
+  /** A version's stored (gzipped) snapshot, as it is in the database. */
+  function stored(version: number): { head: HubVersion; gzipped: Uint8Array } | null {
+    const row = selectSnapshot.get(version) as (VersionRow & { snapshot: Uint8Array }) | undefined;
+    return row ? { head: toVersion(row), gzipped: row.snapshot } : null;
+  }
+
   return {
-    /** Pairs a device; returns the token it sends from now on (only its hash is kept). */
-    pair(name: string, readOnly: boolean): string {
-      const token = newSessionToken();
-      const ts = now();
-      insertDevice.run({
-        id: newId(),
-        name,
-        token_hash: hashToken(token),
-        read_only: readOnly ? 1 : 0,
-        ts,
-      });
-      return token;
-    },
+    head,
+    stored,
 
-    findDevice(token: string): HubDevice | undefined {
-      const row = selectDevice.get(hashToken(token)) as
-        { id: string; name: string; read_only: number } | undefined;
-      return row && { id: row.id, name: row.name, readOnly: row.read_only === 1 };
-    },
-
-    /** Its token stops working at once. Returns whether there was such a device. */
-    revoke(id: string): boolean {
-      return softDeleteDevice.run({ id, ts: now() }).changes > 0;
-    },
-
-    devices(): (HubDevice & { createdAt: number })[] {
-      return (
-        selectDevices.all() as { id: string; name: string; read_only: number; created_at: number }[]
-      ).map((r) => ({
-        id: r.id,
-        name: r.name,
-        readOnly: r.read_only === 1,
-        createdAt: r.created_at,
+    /** Every kept version, newest first, without the snapshots. */
+    versions(): HubVersionInfo[] {
+      return (selectAll.all() as unknown as (VersionRow & { size_bytes: number })[]).map((row) => ({
+        ...toVersion(row),
+        sizeBytes: row.size_bytes,
       }));
     },
 
-    head,
-
-    /** The newest version and its snapshot's canonical JSON. */
-    latest(): { head: HubVersion; format: string; json: string } | null {
-      const row = selectHeadSnapshot.get() as
-        (VersionRow & { format: string; snapshot: Uint8Array }) | undefined;
-      if (!row) return null;
-      return {
-        head: toVersion(row),
-        format: row.format,
-        json: gunzipSync(row.snapshot).toString('utf8'),
-      };
+    /** A version and its snapshot's canonical JSON (the newest when `version` is left out). */
+    async snapshot(version?: number): Promise<{ head: HubVersion; json: string } | null> {
+      const n = version ?? head()?.version;
+      const found = n === undefined ? null : stored(n);
+      if (!found) return null;
+      return { head: found.head, json: (await gunzipAsync(found.gzipped)).toString('utf8') };
     },
 
     /**
      * Adds the next version. Keeps the newest `keep`; older ones are dropped.
-     * The caller has checked the push against the head (in this transaction).
+     * The caller checked the push against the head in the same synchronous
+     * stretch (node:sqlite, no await in between): keep this free of awaits,
+     * so compress first (compressSnapshot).
      */
     add(
-      input: { hash: string; json: string; baseVersion: number | null; device: HubDevice },
+      input: {
+        hash: string;
+        json: string;
+        gzipped: Uint8Array;
+        baseVersion: number | null;
+        deviceName: string;
+      },
       keep: number,
     ): HubVersion {
       return transaction(db, () => {
@@ -127,15 +101,15 @@ export function createHubRepository({ db, now, newId }: RepoContext) {
           version,
           hash: input.hash,
           base_version: input.baseVersion,
-          device_id: input.device.id,
-          device_name: input.device.name,
+          device_id: DEVICE_ID,
+          device_name: input.deviceName,
           format: SNAPSHOT_FORMAT,
           size: Buffer.byteLength(input.json),
-          snapshot: gzipSync(input.json),
+          snapshot: input.gzipped,
           ts,
         });
         prune.run(version - keep);
-        return { version, hash: input.hash, createdAt: ts, deviceName: input.device.name };
+        return { version, hash: input.hash, createdAt: ts, deviceName: input.deviceName };
       });
     },
   };

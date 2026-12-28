@@ -5,8 +5,6 @@ import type { RepoContext } from './context.js';
 export interface SyncLink {
   hubUrl: string;
   deviceName: string;
-  /** Sent to the hub as a bearer token. */
-  token: string;
   /** The version last pushed or pulled. */
   synced: HubVersion | null;
 }
@@ -14,7 +12,6 @@ export interface SyncLink {
 interface StateRow {
   hub_url: string;
   device_name: string;
-  token: string;
   version: number | null;
   hash: string | null;
   version_created_at: number | null;
@@ -25,14 +22,17 @@ export type SyncRepository = ReturnType<typeof createSyncRepository>;
 
 export function createSyncRepository({ db, now }: RepoContext) {
   const select = db.prepare(
-    `SELECT hub_url, device_name, token, version, hash, version_created_at, version_device
+    `SELECT hub_url, device_name, version, hash, version_created_at, version_device
        FROM sync_state WHERE id = 1`,
   );
-  const upsert = db.prepare(
+  // `token` is a leftover of device pairing (NOT NULL, so always written blank).
+  const insert = db.prepare(
     `INSERT INTO sync_state (id, hub_url, device_name, token, updated_at)
-     VALUES (1, :hub_url, :device_name, :token, :ts)
-     ON CONFLICT (id) DO UPDATE SET hub_url = :hub_url, device_name = :device_name, token = :token,
-       version = NULL, hash = NULL, version_created_at = NULL, version_device = NULL, updated_at = :ts`,
+     VALUES (1, :hub_url, :device_name, '', :ts)`,
+  );
+  const updateHub = db.prepare(
+    `UPDATE sync_state SET hub_url = :hub_url, device_name = :device_name, updated_at = :ts
+      WHERE id = 1`,
   );
   const setSynced = db.prepare(
     `UPDATE sync_state SET version = :version, hash = :hash, version_created_at = :created_at,
@@ -54,12 +54,21 @@ export function createSyncRepository({ db, now }: RepoContext) {
               deviceName: row.version_device ?? '',
             }
           : null;
-      return { hubUrl: row.hub_url, deviceName: row.device_name, token: row.token, synced };
+      return { hubUrl: row.hub_url, deviceName: row.device_name, synced };
     },
 
     /** A new link starts with nothing synced. */
-    connect(hubUrl: string, deviceName: string, token: string): void {
-      upsert.run({ hub_url: hubUrl, device_name: deviceName, token, ts: now() });
+    connect(hubUrl: string, deviceName: string): void {
+      insert.run({ hub_url: hubUrl, device_name: deviceName, ts: now() });
+    },
+
+    /**
+     * Another address (or name) for the link: what was last synced stays. A
+     * different hub then refuses a push (its head won't match), so nothing is
+     * overwritten without asking.
+     */
+    setHubUrl(hubUrl: string, deviceName: string): void {
+      updateHub.run({ hub_url: hubUrl, device_name: deviceName, ts: now() });
     },
 
     markSynced(version: HubVersion): void {

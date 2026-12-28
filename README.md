@@ -12,6 +12,10 @@ the phone. One small server, **the hub**, keeps the versions you push to it, lik
 remote repository, and serves the web app. Others see your changes only after you push
 and they pull.
 
+The app has a dark look with a sense of depth: panels and cards sit raised above the
+page with soft shadows, buttons lift a little under the pointer, text fields are sunk
+in, and menus and the command palette float over a slight blur.
+
 Setup and configuration: **[INSTALL.md](INSTALL.md)**.
 
 ## Contents
@@ -108,20 +112,30 @@ The home screen shows all notes as dots on a 2D canvas.
   biggest dots (most links, or most EXP; you choose how many) take the mix of their
   tags' colours, and that colour spreads to the linked notes, fading with each step.
   Where two colours meet they blend, the nearer one counting more.
+- **Dots look round**: each is shaded like a small lit ball with a soft shadow, on a
+  dotted floor that darkens toward the edges. Turn _3D shading_ off in the graph
+  settings for flat dots. It starts off on touch screens, and on graphs of more than
+  300 notes the dots are always drawn flat.
 - **Hover a dot** to highlight it, its links and its neighbours, and to dim the rest.
 - **Names hide when zoomed out** to keep the picture readable.
-- Double-click a dot to open the note. Right-click a dot for _Open, Rename, Tags,
-  Reveal in Graph, Copy Title, Copy Link, Delete_. Right-click a link for _Rename,
-  Open either end, Delete_.
+- Double-click a dot to open the note, or press `Enter` on a dot (`Tab` moves through
+  them) or with one dot selected. On the phone app a single tap opens it. Right-click a
+  dot for _Open, Rename, Tags, Reveal in Graph, Copy Title, Copy Link, Delete_.
+  Right-click a link for _Rename, Open either end, Delete_.
+- **The view is kept**: coming back to the graph (from a note, say) shows it zoomed and
+  panned as you left it. Only the view is kept: with automatic arranging on, the dots
+  may still have moved.
 - A minimap, zoom controls and _Fit to screen_ (`Shift+1`).
-- **Graph settings** (gear button): dot sizes, text size and strength of node and link
+- **Graph settings** (gear button): dot sizes, shading, text size and strength of node and link
   names, line thickness, arrows on/off, wikilinks on/off (drawn as faint dashed lines:
   they don't pull dots together or change dot sizes, and none is drawn where a real link
   already joins the two notes), link names on/off, the forces (pull to the
   centre, push apart, link pull, link length), and, when arranging by hand, how strongly
   dragging pushes other dots. Changes apply immediately and are saved on that device.
-- A **3D view** (`Shift+3`) is available as an experiment: you can look around, but it
-  doesn't create links or save a layout.
+- A **3D view** is parked as an unfinished experiment and hidden. To try it, run
+  `localStorage.setItem('km.experimental3d', '1')` in the browser console and reload: a
+  _2D | 3D_ switch (and `Shift+3`) appears. You can look around, but it doesn't create
+  links or save a layout.
 
 ## Tags and fields
 
@@ -174,9 +188,13 @@ deeply you have dug into each note. The icon shows how many cards are due.
 - Each day has at most 6 dig-deeper and 2 link cards. Cards you didn't get to stay
   first the next day; new ones only fill the free places. Once you have answered the
   day's cards, the tab says you're done for today.
+- Each card has a shortcut: **Start 5 Whys** opens the note with its 5 Whys already
+  open, and **Link them…** asks for the relation's name and links the pair right there.
+  Neither answers the card for you.
 - Answer a card with **Done** or **Again**. Done brings it back after 1, 3, 7, 14, 30, 60
   and then 120 days; Again starts it over (tomorrow). Linking a suggested pair, or
-  digging a note deep enough, ends its card.
+  digging a note deep enough, ends its card. After an answer the keyboard focus moves on
+  to the next card, and a line shows how many of today's cards are done ("2 of 8 today").
 
 Review progress is part of your data, so it travels with push and pull. The phone app
 only views, so it has no review tab.
@@ -236,8 +254,9 @@ Invalid entries are skipped and listed.
 
 ## Sync between devices
 
-There is one hub (a server on your network or on the internet), and every device
-syncs with it **by hand**, like pushing to and pulling from a git remote.
+There is one hub (a server on your own machine), and every device syncs with it **by
+hand**, like pushing to and pulling from a git remote. Devices connect to the hub over
+your private Tailscale network; there is no sign-in.
 
 - The hub keeps **numbered versions** of the whole graph. Each version records which
   device pushed it and when, and has a hash that identifies its content exactly.
@@ -247,35 +266,53 @@ syncs with it **by hand**, like pushing to and pulling from a git remote.
   nothing reaches you until you pull.
 - Nothing is merged. Whoever pushes last makes the newest version; older versions stay
   in the hub's history.
+- **Version history.** The Sync window lists the versions the hub keeps (who pushed
+  each, when, how big). **Restore** puts an older one on this device; push afterwards
+  to make it the newest version again. The version it replaced stays in the history too
+  (the hub keeps only its newest versions, so the oldest one may drop out). This is how
+  to undo a push that overwrote something.
+- Pushing the same data twice (say, after the answer to a push got lost) doesn't make a
+  new version or a conflict, and a device whose data is exactly the hub's newest version
+  counts as up to date.
 - Nothing is overwritten without asking:
   - Pushing when the hub has a version this device hasn't pulled asks first.
   - Pulling over changes that were never pushed asks first.
-- The **title bar** shows where this device stands: up to date, changes not pushed, a
-  newer version on the hub, or offline. It checks the hub every minute and when the
-  network comes back.
+- The **title bar** shows where this device stands, with a coloured dot and a word:
+  up to date, changes not pushed, a newer version on the hub, or offline. It checks the
+  hub every minute and when the network comes back.
+- The **Sync** window shows both sides side by side ("This device v3 ⇄ Server v4") and
+  puts forward the button that fits: Push when only this device changed, Pull when only
+  the hub did. When both changed it explains what each button would overwrite instead of
+  picking one.
 - When someone pushes and you start editing an older copy, you are warned once for
   that version, then left to work.
 - Offline, everything works as usual; the title bar just says _Offline_.
 - Closing the page with changes that were never pushed asks first.
 
 A device connects once (_Sync…_ in the command palette, or _Sync_ in the title bar)
-with the hub's address and a code from the hub's authenticator app. The level table
-for fields comes from the hub, so EXP counts the same everywhere. Setting up the hub:
+with the hub's address, which is filled in when the app was opened from the hub.
+**Test** checks an address without saving anything. The level table for fields comes
+from the hub, so EXP counts the same everywhere. Setting up the hub:
 [INSTALL.md](INSTALL.md#the-hub).
 
 ## Phone
 
 - **One view per tab.** On a phone-sized screen the bar along the bottom switches
   between whole-screen views: the **graph**, the **notes** (search and the list), the
-  **fields** and their levels, and the graph's **display settings** (plus Tags and
-  Review where you can edit). There is no sidebar squeezed above the graph.
+  **fields** and their levels, the graph's **display settings** and the **Server** (the
+  hub's address, where this device stands, and Pull), plus Tags and Review where you can
+  edit. There is no sidebar squeezed above the graph. The bar floats just above the
+  bottom edge and shows icons only; the current tab also shows its name.
 - **Browser**: open the hub's address and add it to the home screen. It's the full app
   with that layout, with its own copy like any other device.
 - **Android app**: keeps a **read-only copy** of the graph on the phone, pulled from the
-  hub, so you can read notes and follow links without a network or the PC. Pull again
-  (title bar, _Sync_) for a newer version; the title bar says when the hub has one, and
-  when the phone is offline. Nothing can be created, changed or deleted on the phone,
-  and the hub never accepts a push from it. Editing tools such as 5 Whys and Link
+  hub, so you can read notes and follow links without a network or the PC. It opens on
+  the **Server** tab until it is connected; pull again there (or from the title bar) for
+  a newer version. The title bar says when the hub has one, and when the phone is
+  offline. Nothing can be created, changed or deleted on the phone, and it never pushes.
+  A tap on a dot opens the note; its links are big rows showing the direction and the
+  relation, a _Linked: N_ button under the title jumps to them, and _Back_ returns to
+  where you were. Editing tools such as 5 Whys and Link
   check are left out to keep it simple. You can import a graph settings file on the
   settings tab.
 

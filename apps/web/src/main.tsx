@@ -11,6 +11,7 @@ import { App } from './App';
 import { LocalGate } from './features/local/LocalGate';
 import { I18nProvider } from './i18n/I18nProvider';
 import '@xyflow/react/dist/style.css';
+import './styles/tokens.css';
 import './styles.css';
 
 let syncRefresh: ReturnType<typeof setTimeout> | undefined;

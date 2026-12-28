@@ -13,6 +13,7 @@ import { WikiMarkdown } from './WikiMarkdown';
 import { wikilinkCompletion } from './wikilinkCompletion';
 import type { FieldHandle } from './TitleField';
 import { useCodeMirrorFocus } from './cmFocus';
+import { editorTheme } from './cmTheme';
 import { onFirstLine, relativeLineNumbers, vimCtrlBracket, vimExitKey } from './vim';
 
 interface Props {
@@ -139,7 +140,7 @@ export function MarkdownEditor({ value, onChange, vim, onExitUp, handle }: Props
             value={value}
             onChange={onChange}
             extensions={extensions}
-            theme="dark"
+            theme={editorTheme}
             placeholder={t('markdown.placeholder')}
             // Under vim, relative numbers replace the absolute ones.
             basicSetup={{ foldGutter: false, highlightActiveLine: false, lineNumbers: !vim }}

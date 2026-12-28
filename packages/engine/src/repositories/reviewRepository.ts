@@ -82,7 +82,7 @@ export function createReviewRepository(
      VALUES (:id, :kind, :node_id, :other_node_id, :step, :due_at, :ts, :ts)`,
   );
   const updateCard = db.prepare(
-    'UPDATE review_cards SET step = :step, due_at = :due_at, updated_at = :ts WHERE id = :id',
+    'UPDATE review_cards SET step = :step, due_at = :due_at, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id',
   );
 
   /**
@@ -94,6 +94,13 @@ export function createReviewRepository(
     day: number;
     dig: string[];
     link: string[];
+    /**
+     * Cards picked on `day` that left without Done / Again (the pair got
+     * linked, the node got dug deep enough, a node was deleted). They use up
+     * the day's quota like an answer, so the card's own shortcut can't refill it.
+     */
+    resolvedDig: string[];
+    resolvedLink: string[];
   }
   const DECK_KEY = 'reviewDeck';
   const strings = (v: unknown): string[] =>
@@ -105,9 +112,11 @@ export function createReviewRepository(
         day: typeof raw?.day === 'number' ? raw.day : 0,
         dig: strings(raw?.dig),
         link: strings(raw?.link),
+        resolvedDig: strings(raw?.resolvedDig),
+        resolvedLink: strings(raw?.resolvedLink),
       };
     } catch {
-      return { day: 0, dig: [], link: [] };
+      return { day: 0, dig: [], link: [], resolvedDig: [], resolvedLink: [] };
     }
   }
   function writeDeck(next: Deck, previous: Deck): void {
@@ -156,16 +165,38 @@ export function createReviewRepository(
       // Cards picked earlier (the day before, or earlier today) and not
       // answered since stay first; new ones only fill what's left of the quota.
       const deck = readDeck();
+      const sameDay = deck.day === day;
+      const answeredOn = (card: CardRow | undefined) =>
+        card !== undefined && card.updated_at >= day;
+      /**
+       * Today's picks that are gone without an answer (see Deck): they keep
+       * using the quota. One answered after all already counts as answered.
+       */
+      const resolvedSet = (
+        kept: string[],
+        picked: string[],
+        eligible: (key: string) => boolean,
+        cardOf: (key: string) => CardRow | undefined,
+      ) => {
+        const out = new Set(sameDay ? kept : []);
+        if (sameDay) for (const key of picked) if (!eligible(key)) out.add(key);
+        for (const key of [...out]) if (answeredOn(cardOf(key))) out.delete(key);
+        return out;
+      };
 
       // Dig deeper: shallow nodes that are due (or never reviewed), lowest EXP first.
       const digEligible = (id: string) => {
         const n = nodes.get(id);
         return n !== undefined && !isWellDug(n) && isDue(digCard.get(id));
       };
-      const digQuota = Math.max(0, query.dig - answeredToday.dig);
-      const digIds = deck.dig.filter(digEligible).slice(0, digQuota);
+      const resolvedDig = resolvedSet(deck.resolvedDig, deck.dig, digEligible, (id) =>
+        digCard.get(id),
+      );
+      const digPickable = (id: string) => digEligible(id) && !resolvedDig.has(id);
+      const digQuota = Math.max(0, query.dig - answeredToday.dig - resolvedDig.size);
+      const digIds = deck.dig.filter(digPickable).slice(0, digQuota);
       const ranked = [...nodes.values()]
-        .filter((n) => digEligible(n.id))
+        .filter((n) => digPickable(n.id))
         .sort((a, b) => a.exp - b.exp || a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1));
       for (const n of ranked) {
         if (digIds.length >= digQuota) break;
@@ -188,11 +219,20 @@ export function createReviewRepository(
       const deepIds = new Set(deep.map((n) => n.id));
       const candidate = (a: string, b: string) =>
         a !== b && deepIds.has(a) && deepIds.has(b) && !linked.has(pairKey(a, b));
+      const resolvedLink = resolvedSet(
+        deck.resolvedLink,
+        deck.link,
+        (key) => {
+          const [a = '', b = ''] = key.split('|');
+          return candidate(a, b) && isDue(linkCard.get(key));
+        },
+        (key) => linkCard.get(key),
+      );
       const linkEligible = (key: string) => {
         const [a = '', b = ''] = key.split('|');
-        return candidate(a, b) && isDue(linkCard.get(key));
+        return candidate(a, b) && isDue(linkCard.get(key)) && !resolvedLink.has(key);
       };
-      const linkQuota = Math.max(0, query.link - answeredToday.link);
+      const linkQuota = Math.max(0, query.link - answeredToday.link - resolvedLink.size);
       const linkKeys = deck.link.filter(linkEligible).slice(0, linkQuota);
       const seen = new Set(linkKeys);
       const dueAgain = [...linkCard.entries()]
@@ -210,7 +250,7 @@ export function createReviewRepository(
       const pool = [...deep].sort((a, b) => (a.id < b.id ? -1 : 1));
       const used = new Set(linkKeys.flatMap((key) => key.split('|')));
       const isNew = (key: string, a: string, b: string) =>
-        !seen.has(key) && candidate(a, b) && !linkCard.has(key);
+        !seen.has(key) && candidate(a, b) && !linkCard.has(key) && !resolvedLink.has(key);
       const maxAttempts = 50 * Math.max(1, linkQuota);
       for (let attempt = 0; attempt < maxAttempts && linkKeys.length < linkQuota; attempt++) {
         if (pool.length < 2) break;
@@ -245,10 +285,23 @@ export function createReviewRepository(
         };
       });
 
-      writeDeck({ day, dig: digIds, link: linkKeys }, deck);
+      writeDeck(
+        {
+          day,
+          dig: digIds,
+          link: linkKeys,
+          resolvedDig: [...resolvedDig],
+          resolvedLink: [...resolvedLink],
+        },
+        deck,
+      );
       return {
         cards: [...dig, ...link],
-        answeredToday,
+        // Resolved picks count as handled: the progress line and the quota agree.
+        answeredToday: {
+          dig: answeredToday.dig + resolvedDig.size,
+          link: answeredToday.link + resolvedLink.size,
+        },
         more: {
           dig: Math.max(0, ranked.length - dig.length),
           // Links are suggestions, not a backlog: only ones asked before and due again count.

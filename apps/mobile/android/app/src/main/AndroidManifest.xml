@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- usesCleartextTraffic: the app opens your own server on the home Wi-Fi,
-         which is plain http (see capacitor.config.ts). allowBackup off: the
-         WebView's cookies hold your sign-in. -->
+    <!-- usesCleartextTraffic: the app may reach your hub at a plain http
+         Tailscale address (http://100.x.y.z:4317). allowBackup off: the
+         WebView's storage holds your local copy of the graph. -->
     <application
         android:usesCleartextTraffic="true"
         android:allowBackup="false"

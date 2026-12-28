@@ -111,12 +111,7 @@ export class Api {
    * the hub), as another device would.
    */
   async publishToHub(): Promise<void> {
-    await this.call(
-      'POST',
-      '/api/sync/connect',
-      { hubUrl: hubUrl(), code: '', deviceName: 'E2E PC' },
-      200,
-    );
+    await this.call('POST', '/api/sync/connect', { hubUrl: hubUrl(), deviceName: 'E2E PC' }, 200);
     await this.call('POST', '/api/sync/push', { force: true }, 200);
   }
 }
@@ -163,18 +158,28 @@ export const openSync = (page: Page) =>
 
 /**
  * The phone app as it is used: the PC pushed its data to the hub (the e2e
- * server is its own hub), and the phone connected and pulled a copy.
+ * server is its own hub), and the phone connected on its Server tab (where
+ * it opens while it has no hub) and pulled a copy.
  */
 export async function phoneWithCopy(page: Page, api: Api): Promise<void> {
   await api.publishToHub();
   await asPhoneApp(page);
   await page.goto('/');
-  await openSync(page);
-  const dialog = page.getByRole('dialog', { name: 'Sync' });
-  await dialog.getByLabel('Hub address').fill(hubUrl());
-  await dialog.getByRole('button', { name: 'Connect' }).click();
-  await dialog.getByRole('button', { name: 'Pull', exact: true }).click();
+  await expect(page).toHaveURL(/\/server$/);
+  await connectOnServerPage(page);
+  await page.getByRole('button', { name: 'Pull newest' }).click();
   await expect(page.locator('.toast', { hasText: 'Pulled version' })).toBeVisible();
+  // Back to the graph, where the specs start.
+  await page
+    .getByRole('navigation', { name: 'Views' })
+    .getByRole('link', { name: 'Graph', exact: true })
+    .click();
+}
+
+/** Fills in the hub's address on the Server page and connects. */
+export async function connectOnServerPage(page: Page, address = hubUrl()): Promise<void> {
+  await page.getByLabel('Hub address').fill(address);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
 
 /** Phone-sized: no sidebar; the node list and the fields are tabs of their own. */

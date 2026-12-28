@@ -24,7 +24,7 @@ import {
   type KmFlowNode,
 } from './flowMapping';
 import { useForceLayout } from './forceLayout';
-import { useGraphSettings } from './graphSettings';
+import { shadingOn, useGraphSettings } from './graphSettings';
 import { WikilinkEdge } from './WikilinkEdge';
 
 const DEPTH_KEY = 'km.localGraph.depth';
@@ -162,7 +162,7 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
 
   return (
     <div
-      className="local-graph graph-page"
+      className={`local-graph graph-page${shadingOn(settings, nodes.length) ? ' is-shaded' : ''}`}
       data-testid="local-graph"
       style={
         {

@@ -27,12 +27,13 @@ lower-case summary, e.g. `[fix] sync review fixes: …`.
 Setup on a new PC:
 
 1. Node ≥ 24, then `npm install` (and `npx playwright install chromium` for e2e).
-2. `.env` is gitignored. Only the hub needs it (the TOTP secret for pairing). Run
-   `npm run auth:setup` for a dev hub, or `KM_AUTH=off` in `.env`. Never commit it.
+2. No `.env` is needed (no sign-in any more). It is gitignored and only holds optional
+   settings (`KM_ALLOWED_HOSTS`, `KM_HUB_KEEP_VERSIONS`, `KM_PUBLIC_URL`). Never commit it.
 3. Optional: `level-config.json` (gitignored) from `level-config.example.json`, placed
    next to the DB; without it the built-in defaults apply.
 4. Data is **per device** (in the browser's OPFS, per origin and profile). To get the
-   user's graph on a new PC: open their hub in the browser, Sync → connect → Pull.
+   user's graph on a new PC: open their hub's `https://…ts.net` address in the browser,
+   Sync → Connect → Pull (Tailscale must be on).
 5. Not in git and not needed: `.vscode/` (the user's own), `node_modules`,
    `playwright-report/`, `test-results/`.
 
@@ -40,13 +41,17 @@ Windows-only notes below (Git Bash vitest quirk, Android `JAVA_HOME` paths) don'
 on Linux/macOS; there `npm run check` works from any shell.
 
 Product decisions already made (don't re-ask): the phone app only views graph and nodes
-(see Pairing, secrets and read-only); the 3D graph is parked; tasks are gone. Spaced repetition
+(see Network and read-only); the 3D graph is parked; tasks are gone; the app stays
+dark-only (no light theme). Spaced repetition
 exists (`@km/core` review.ts, its own activity-bar tab `/review`, `features/review/`), the user's design: shallow
 nodes (answered whys < 3 or depth < 3) get a "dig deeper" card, lowest node EXP first;
 two random well-dug, unlinked nodes get a "link these?" card; at most 6 dig + 2 link cards a day (answers use the quota up,
 no refill until tomorrow; unanswered ones carry over first, kept in device_settings
 `reviewDeck`, not synced); Done / Again buttons, fixed
 steps 1, 3, 7, 14, 30, 60, 120 days; progress synced; desktop only (not on the phone).
+Each card also has a shortcut (dig: "Start 5 Whys" navigates with router state
+`{openWhys: true}`, `features/whys/openWhys.ts`, and `WhysPanel` opens the dialog; link:
+"Link them…" opens `RelationDialog`). **No auto-Done**: a shortcut never answers the card.
 Wikilinks (`@km/core` wikilinks.ts, engine `wikilinkRepository`, `POST
 /nodes/:id/wikilinks`), the user's design: `[[Title]]` / `[[Title|text]]` are text links
 only, **no edges**; unknown titles stay plain text; mentions of other titles (any case,
@@ -66,7 +71,7 @@ The graph's tag colours (graph settings) are experimental: only top-level tags p
 colour, nested tags get paler shades, big dots stand out.
 
 Architecture and sync (the user's design, don't re-ask): like git + GitHub. **One
-server, the hub** (LAN or WAN) hosts the web app and keeps numbered **versions of the
+server, the hub** (reached over the owner's Tailscale network) hosts the web app and keeps numbered **versions of the
 whole graph** (SHA-256 hash, device, time; `KM_HUB_KEEP_VERSIONS`). **Each device
 (browser, phone app) keeps its own copy and does all processing locally**; the hub
 never edits data. **Manual** Push / Pull, **no merging**: whoever pushes last wins,
@@ -77,8 +82,19 @@ edits, warn **once** per version, then let them edit. Offline: say so in the tit
 (especially on the phone), never block. Durability: the copy lives in OPFS (persistent
 storage requested), optionally mirrored to a file the user picks on disk (Chrome/Edge),
 and closing with unpushed changes asks first. Dropped by the user: QR codes /
-device-to-device copy, **Backup Now** and restore (the hub's versions are the shared
-history). No browser sign-in any more: only pairing a device takes the TOTP code.
+device-to-device copy, **Backup Now** and its restore (the hub's versions are the shared
+history). **Restoring a hub version** is a different, accepted feature (the only undo
+after a bad forced push): the Sync dialog's Version history (desktop only, never on the
+phone) → `POST /sync/restore {version, force}` replaces the local data (pull's checks:
+SYNC_LOCAL_CHANGES unless forced), then records the hub's **newest** version as synced,
+so the device reads as changed and a plain push makes the restored data the newest
+version. Pruning stays "keep the newest N". **Push is idempotent**: the hub answers 200
+with its head when the pushed hash equals the head's, before the SYNC_BEHIND check (a
+retry after a lost answer), and the status adopts the head whenever local data equals
+it, whatever `synced` held. Pull and restore replace data and mark synced in one
+transaction. **No sign-in at all** (TOTP pairing, device tokens, `KM_AUTH`, `auth:setup`
+and `hub:devices` are gone): see Network and read-only. Connecting to another address
+keeps the device's `synced` baseline (a different hub refuses the push: SYNC_BEHIND).
 
 Docs (English): `README.md` describes the product's features for a reader (no install
 steps, plain wording, no hype); `INSTALL.md` holds setup, configuration, the hub and the
@@ -98,21 +114,32 @@ or setup step updates INSTALL.md.
   in-process. Errors: throw `AppError` subclasses; `toErrorResponse` maps them to
   `ApiErrorBody`. No `node:` imports outside tests (`testing/` uses node:sqlite).
 - `apps/server`: the **hub** only. Fastify + `node:sqlite` (Node ≥ 24, no native deps).
-  `http/routes/hubRoutes.ts` (pair, head, latest, versions, devices/self, config;
-  bearer device tokens, its own deny-by-default hook on the matched route),
-  `repositories/hubRepository.ts` (devices, versions), `seed.ts` (an old server's
+  `http/routes/hubRoutes.ts` (GET head, latest, config, versions (the kept versions'
+  metadata, newest first), versions/:n (one version's snapshot JSON, the stored gzip
+  bytes as they are when the client accepts gzip; 404 `HUB_VERSION_GONE`); POST versions
+  with an optional `deviceName`; head and config carry `app: 'knowledge-manager'` +
+  `snapshotFormat`, which devices check; the JSON/Origin write hook),
+  `http/hostGuard.ts`, `repositories/hubRepository.ts` (versions; async zlib, compress
+  before the head check so check + insert stay await-free), `hash.ts` (node:crypto
+  SHA-256 injected into `snapshotHash`; the engine stays node-free), `seed.ts` (an old server's
   graph tables become version 1 once), static web app. The graph tables still exist in
   the hub's DB (shared migrations) but nothing writes them after seeding.
 - `apps/web`: React + TanStack Query + React Flow + CodeMirror, installable PWA.
   `api/client.ts` → `local/engine.ts` (page side) → `local/worker.ts` (a Worker running
   `@km/engine` over SQLite WebAssembly, `@sqlite.org/sqlite-wasm`, OPFS SAH pool, one
   tab at a time; `wasmDatabase.ts` adapts it to node:sqlite's shape; hub requests go
-  out through the page so the phone's native HTTP is used) → `api/queries.ts` (hooks +
-  query keys) → `features/*`. `features/local/` = start-up gate (busy / memory-only
-  states), file on disk, markdown export; `features/sync/` = dialog, title-bar
-  indicator, edit warning. VS Code-style shell (`App.tsx`, icons in
+  out through the page so the phone's native HTTP is used; every call gets an answer,
+  `failureReply` when handling throws, and `local/channel.ts` fails every waiting and
+  later call once the Worker dies: no timeouts) → `api/queries.ts` (hooks +
+  query keys) → `features/*`. `features/local/` = start-up gate (insecure address /
+  busy / memory-only states), file on disk, markdown export; `features/sync/` = dialog,
+  `ServerForm` (address, Test = `GET /sync/probe`, Connect) shared with the Server page
+  (`/server`), title-bar indicator, edit warning. VS Code-style shell (`App.tsx`, icons in
   `components/icons.tsx`). The 3D graph (`features/graph/Graph3D.tsx`) is
-  **experimental**: parked, not feature-complete.
+  **experimental**: parked, not feature-complete, and hidden: the 2D | 3D switch and
+  `km.graph.toggle3d` exist only in dev builds or with `localStorage km.experimental3d`
+  set (e2e `graph3d.spec.ts` sets it). Yes/no questions use `components/ConfirmDialog.tsx`,
+  never `window.confirm`.
 - `apps/mobile`: Capacitor 8 Android app. Ships the built web app (`webDir:
 ../web/dist`; `mobile:sync` builds it first); the same engine runs **read-only**
   (pull-only device, own OPFS pool `km-phone`). `CapacitorHttp` is on, so hub requests
@@ -129,7 +156,8 @@ or setup step updates INSTALL.md.
   data goes through the page's own engine (`window.__kmEngine`, `Api` in fixtures.ts);
   the `page` fixture swaps `page.request` so `/api/...` reaches the engine and
   `/api/hub/*` the server. Hub versions accumulate across tests: never assume version
-  numbers. Phone specs use `phoneWithCopy`.
+  numbers. Phone specs use `phoneWithCopy` (connects on the Server tab, pulls, then goes
+  to the graph) or `connectOnServerPage`.
 - A new synced table must join `snapshotRowSchemas` (`@km/core` sync.ts). A purely
   additive table goes in `OPTIONAL_TABLES` (left out of the JSON while empty, so older
   versions keep their hash; the user chose this over bumping); changing an existing
@@ -139,13 +167,11 @@ or setup step updates INSTALL.md.
 ## Commands
 
 ```sh
-npm run dev         # hub :4317 + vite :5173 (proxy /api)
-npm run auth:setup  # TOTP secret → .env + QR in the terminal (--show / --new)
+npm run dev         # hub :4317 + vite :5173 (proxy /api), localhost only
 npm run mobile:sync # builds the web app and copies it into the Android project
 npm run mobile:open # Android Studio (Run ▶); mobile:run deploys with the SDK on PATH
 npm run check       # typecheck + lint + prettier + unit/API tests (must pass before "done")
 npm run test:e2e    # builds web, starts a hub, runs Playwright
-npm run hub:devices # list / revoke (-- --revoke <n>) devices paired with the hub
 npm run build && npm start   # production: the hub serves apps/web/dist on :4317
 npm run docker:up   # same production setup in one container (compose.yaml), data in a named volume
 ```
@@ -161,44 +187,89 @@ Docker image: multi-stage `Dockerfile` (build web → runtime with server prod d
 runs as `node`, healthcheck on `/api/health`). Any runtime import in `apps/server` must be
 a `dependencies` entry of `@km/server`, `@km/core` or `@km/engine`, or the image breaks.
 
-## Pairing, secrets and read-only
+## Network and read-only
 
-- Pairing a device with the hub takes a 6-digit **TOTP** code (Google Authenticator),
-  the only factor, single owner; then the device holds a bearer token (the hub keeps
-  its SHA-256 in `hub_devices`; `devices/self` DELETE and `hub:devices --revoke`
-  tombstone it). `KM_AUTH=totp|off` (default `totp`): the server refuses to start with
-  `totp` but no valid `KM_TOTP_SECRET`. Secrets live in the repo-root `.env`
-  (gitignored; `.env.example` is the template). `apps/server/src/envFile.ts` loads it
-  and **never overrides** variables already set (the e2e config pins `KM_AUTH=off`).
-- Hub auth is **deny-by-default on the matched route** (`request.routeOptions.url`),
-  never a string check on `request.url` (the router percent-decodes, so `/%61pi/...`
-  dodged that once). Only `/api/hub/pair` and `/api/hub/config` are public.
-- `auth/loginGuard.ts`: codes work once (`CODE_USED`); wrong codes are rationed
-  (5 in a row → 1 min pause, 10 per rolling 24 h, not reset by a success; in memory,
-  a restart clears it); an empty code never counts. Keep the ~1%/year guess odds
-  documented in INSTALL.md if this changes.
-- Device-local, never synced: `sync_state` (the device's hub link and token),
-  `device_settings` (the hub's level table), and on the hub `hub_devices`. The old
-  `sessions` table (browser sign-in) is unused.
-- Read-only = the phone app (`isNativeApp()`): its engine refuses writes except sync's
-  own (connect, pull, disconnect) and pairs pull-only. `features/readOnly.ts`
-  (`useReadOnly()`) hides every editing control, and `NodeView` replaces the editor. A
-  new editing control must check `useReadOnly()`. The phone only **views** the graph
-  and nodes: feature panels (5 Whys, Link check, anything new) mount only in
-  `NodePage`'s editable branch, never in `NodeView`, unless the user asks for one
-  there. Asked for so far: the graph's **display**
-  settings, on their own activity-bar tab (`/graph-settings`), never over the phone's
-  graph view; and **Sync** (pull only), from the title bar.
+- **No sign-in anywhere** (the user's decision): the hub is reached over the owner's
+  **Tailscale** network, `KM_HOST=127.0.0.1` + `tailscale serve --bg 4317` →
+  `https://<machine>.<tailnet>.ts.net`. Browsers need that https address (OPFS needs a
+  secure context; `features/local/insecure.ts` shows a card on plain http, never
+  redirects). `http://100.x:4317` is for the phone app only. All hub routes are open;
+  what protects them:
+  - **Host guard** (`http/hostGuard.ts`, DNS rebinding): loopback, IP literals (can't
+    be rebound), hostnames ending in `.ts.net` (a real suffix match), `os.hostname()`
+    (MagicDNS short name) and `KM_ALLOWED_HOSTS` (`*.` patterns). Anything else 403
+    `FORBIDDEN_HOST`.
+  - **Funnel refusal**: any request with a `Tailscale-Funnel-Request` header is 403.
+  - **Write rule** (`hubRoutes.ts` hook, on the matched route
+    `request.routeOptions.url`, never a string check on `request.url`): non-GET
+    `/api/hub/*` must be `application/json` (else 415 `UNSUPPORTED_MEDIA_TYPE`; this is
+    the real cross-site barrier), and a present `Origin` must have the request's Host
+    hostname, or be loopback / `*.ts.net` when a proxy set Host to loopback (else 403,
+    defence in depth). No custom header, no CORS. Funnel's 403 carries reason `HUB_FUNNEL`.
+- The hub can't tell devices apart: a push's optional `deviceName` (else "Unknown
+  device") goes into the history; `device_id` is always `'device'`. Old APKs send a
+  token header, which is ignored; they can pull while connected but can't connect
+  again (clean break: rebuild the APK). A new client meeting an old hub (401) shows
+  `HUB_DENIED` ("update the server"). The server only warns about leftover
+  `KM_AUTH`/`KM_TOTP_SECRET` and about a wildcard `KM_HOST` (not in Docker:
+  `KM_IN_DOCKER=1`).
+- `.env` (gitignored, optional; `.env.example` is the template) is loaded by
+  `apps/server/src/envFile.ts`, which **never overrides** variables already set.
+- Device-local, never synced: `sync_state` (the device's hub link; its `token` column is
+  a NOT NULL leftover, always `''`) and `device_settings` (the hub's level table, ...).
+  Migration 14 dropped `sessions` and `hub_devices` and blanked the tokens: an older
+  hub binary can't open a migrated DB.
+- Read-only = the phone app (`isNativeApp()`), enforced **on the device only**: its
+  engine refuses writes except sync's own (connect, pull, disconnect; restore is not
+  one), `push()` and `restore()` throw `READ_ONLY` before any request, and as a
+  pull-only device (`pullOnly`) `localChanged` is always false, so a pull never asks
+  first and never raises SYNC_LOCAL_CHANGES. `features/readOnly.ts` (`useReadOnly()`) hides every
+  editing control, and `NodeView` replaces the editor. A new editing control must check
+  `useReadOnly()`. The phone only **views** the graph and nodes: feature panels (5 Whys,
+  Link check, anything new) mount only in `NodePage`'s editable branch, never in
+  `NodeView`, unless the user asks for one there. Asked for so far: the graph's
+  **display** settings, on their own activity-bar tab (`/graph-settings`), never over
+  the phone's graph view; and **Sync** (pull only) on its **Server** tab (`/server`):
+  the title-bar indicator and the Sync commands go there in the phone app, and the app
+  opens there while it has no hub. Read-only empty states link to it. On the read-only
+  graph one tap on a dot opens its node (a press that moved is a pan, not a tap);
+  editable devices keep double-click; `Enter` opens the focused or only selected dot
+  everywhere. The main graph's pan/zoom is kept per tab (`viewportMemory.ts`,
+  sessionStorage, written only on user moves) and restored instead of a fit.
 - Phone layout (`useNarrowScreen()`, `max-width: 800px`: the Android app and narrow
   browsers alike), the user's design: **one view per tab** in the bottom bar: Graph,
-  Nodes (`/nodes`: search + list), Fields (`/fields`), Graph settings, plus Tags and
-  Review when editable. No sidebar, no sidebar toggle, no shortcuts tab, no settings
-  gear over the graph. `/nodes` and `/fields` redirect to `/` on a wide screen. New
+  Nodes (`/nodes`: search + list), Fields (`/fields`), Graph settings, **Server**
+  (`/server`: address form, status, Pull newest; also shown in the phone app on a wide
+  screen), plus Tags and Review when editable. No sidebar, no sidebar toggle, no
+  shortcuts tab, no settings gear over the graph. The bar floats above the bottom edge
+  (insets from `--safe-*`, `viewport-fit=cover`), icons only, the current tab's name
+  shown; toasts and warnings sit above it via `--bottom-ui`. `/nodes`, `/fields` and `/server`
+  redirect to `/` on a wide screen (`/server` not in the phone app). Narrow browsers
+  keep the Sync dialog from the title bar. New
   Node is an app-level command (`NewNodeCommand`), so it works on any tab. e2e: use
   `showNodeList(page)` / `showFields(page)` (fixtures) before touching the list or
   the fields; they're no-ops on desktop.
 - Graph settings (`features/graph/graphSettings.ts`): per-device look of the 2D graph,
   the forces and the push-on-drag, in localStorage, clamped on read; never synced.
+  `shading` (lit spheres, a display setting): default on for a fine pointer, **off on
+  coarse pointers** (phones), and skipped above `SHADING_MAX_NODES` (300) dots whatever
+  the setting.
+- Look (the user's choice: "more 3D", **dark only**, no light theme, no theme switch):
+  design tokens live in `apps/web/src/styles/tokens.css` (plain `:root`, imported before
+  `styles.css`); `theme/palette.ts` mirrors its literal colours and
+  `theme/contrast.test.ts` holds them to WCAG AA and to tokens.css (change both). Use
+  tokens (`--surface-*`, `--elev-*`, `--shadow-inset`, `--r-*`, `--dur-*`,
+  `--focus-ring`), not ad-hoc shadows or durations. Focus: every `:focus-visible` gets
+  `--focus-ring` (or `--focus-ring-inset` on rows and bars) as a `!important`
+  box-shadow over a transparent outline (forced-colors mode paints the outline). **No `@layer`** (xyflow's CSS is
+  unlayered and would win) and no stylesheet split. **No `backdrop-filter` over the
+  live graph canvas** (graph settings panel, controls, minimap, toolbar, title bar,
+  bottom bar stay opaque): it redraws every frame. Buttons are raised by default; flat
+  buttons opt out in the "Flat buttons" selector list in styles.css. A `color-mix()`
+  needs a plain fallback declared first (old Android WebViews). `::backdrop` gets
+  literal values (no custom properties there in older browsers). No `transform` on
+  `.km-node` (dot states stack via `--node-ring` / `--node-glow` / `--node-shadow`).
+  Editors use `features/node/cmTheme.ts`, not CodeMirror's stock theme.
 - Auto layout (`features/graph/forceLayout.ts`, d3-force; the user wanted Obsidian's
   self-arranging graph): on by default; positions come from the simulation and are
   **not saved** (a moving layout would always look like an unpushed change). With it
@@ -209,8 +280,11 @@ a `dependencies` entry of `@km/server`, `@km/core` or `@km/engine`, or the image
 
 - **Validate at the boundary** with schemas from `@km/core` (`strictObject`, so unknown
   keys are 400s). Never redeclare an API type in web or server.
-- **Data is sync-ready**: UUIDv7 ids, every write bumps `updated_at`, deletes are
-  tombstones (`deleted_at`), and every read filters `deleted_at IS NULL`.
+- **Data is sync-ready**: UUIDv7 ids, every write bumps `updated_at` strictly upward
+  (`MAX(updated_at + 1, :ts)` in SQL, `nextTimestamp` in JS: the status poll's
+  `snapshotFingerprint`, counts + tombstone counts + sum of `updated_at`, must move on
+  every write, even in the same millisecond), deletes are tombstones (`deleted_at`), and
+  every read filters `deleted_at IS NULL`.
 - **Migrations are append-only.** Never edit an entry in `migrations.ts` once _any_
   database has run it, the user's dev DB (`~/.knowledge-manager/km.sqlite`) included,
   even if it was never committed. Rewriting migration 6 broke sign-in; 7 repairs it.

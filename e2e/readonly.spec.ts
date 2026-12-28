@@ -1,7 +1,7 @@
 import {
   asPhoneApp,
+  connectOnServerPage,
   expect,
-  hubUrl,
   openSync,
   phoneWithCopy,
   showNodeList,
@@ -39,6 +39,34 @@ test.describe('read-only mode (the phone app)', () => {
 
     await page.getByTestId('edges-outgoing').getByRole('link', { name: 'Borrowing' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Borrowing' })).toBeVisible();
+  });
+
+  test('a tap on a dot opens its node; links are rows; Back returns', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    const a = await api.createNode({ title: 'Tapped', position: { x: 0, y: 0 } });
+    const b = await api.createNode({ title: 'Neighbour', position: { x: 300, y: 0 } });
+    await api.createEdge(a.id, b.id, 'NEAR');
+    await phoneWithCopy(page, api);
+    const dot = page.getByLabel('Tapped, note, links: 1');
+    if (isMobile) await dot.tap();
+    else await dot.click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${a.id}$`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Tapped' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Linked: 1' }).click();
+    const row = page.getByTestId('edges-outgoing').getByRole('link', { name: /NEAR.*Neighbour/ });
+    await expect(row).toBeVisible();
+    const box = await row.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(48);
+
+    if (isMobile) {
+      // Narrow screens get a Back button, back to the graph it came from.
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(page).toHaveURL(/\/$/);
+    }
   });
 
   test('no way to create, and no tags editor', async ({ page, api }) => {
@@ -81,25 +109,28 @@ test.describe('read-only mode (the phone app)', () => {
     await expect(page.getByRole('menuitem')).toHaveText(['Open “Here”', 'Open “There”']);
   });
 
-  test('the phone pairs with the hub as a read-only device and only pulls', async ({
-    page,
-    api,
-  }) => {
+  test('the phone connects without any code and only pulls', async ({ page, api }) => {
     await api.createNode({ title: 'Anything' });
     await api.publishToHub();
-    let body: unknown;
+    const pushes: string[] = [];
     page.on('request', (r) => {
-      if (r.url().endsWith('/api/hub/pair')) body = r.postDataJSON();
+      if (r.method() === 'POST' && r.url().endsWith('/api/hub/versions')) pushes.push(r.url());
     });
     await asPhoneApp(page);
     await page.goto('/');
-    await openSync(page);
-    const dialog = page.getByRole('dialog', { name: 'Sync' });
-    await dialog.getByLabel('Hub address').fill(hubUrl());
-    await dialog.getByRole('button', { name: 'Connect' }).click();
-    await expect(dialog.getByRole('button', { name: 'Pull', exact: true })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Push' })).toHaveCount(0);
-    expect(body).toEqual({ code: '', name: 'Phone', readOnly: true });
+    await expect(page.getByRole('heading', { name: 'Server', level: 1 })).toBeVisible();
+    await expect(page.getByLabel(/code/i)).toHaveCount(0);
+    // The phone never pushes, so it never asks for a name either.
+    await expect(page.getByLabel('Name of this device')).toHaveCount(0);
+    await connectOnServerPage(page);
+    await expect(page.getByRole('button', { name: 'Pull newest' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Push' })).toHaveCount(0);
+    await openSync(page); // the title bar leads to the Server tab too
+    await expect(page).toHaveURL(/\/server$/);
+    await expect(page.getByRole('dialog', { name: 'Sync' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Pull newest' }).click();
+    await expect(page.locator('.toast', { hasText: 'Pulled version' })).toBeVisible();
+    expect(pushes).toEqual([]);
   });
 
   test('the phone keeps its copy offline, and says it is offline', async ({ page, api }) => {
@@ -118,6 +149,10 @@ test.describe('read-only mode (the phone app)', () => {
     ).toBeVisible();
     await expect(page.getByRole('banner').getByText('Offline')).toBeVisible();
     expect(asked.every((url) => url.includes('/api/hub/'))).toBe(true);
+    // The Server page can't tell what the hub holds: it never claims the hub is empty.
+    await openSync(page);
+    await expect(page.getByText('Server: ?', { exact: true })).toBeVisible();
+    await expect(page.getByText('Server: empty')).toHaveCount(0);
   });
 
   test('the graph can be looked at, not rearranged', async ({ page, api, isMobile }) => {
@@ -145,6 +180,8 @@ test.describe('read-only mode (the phone app)', () => {
     await page.mouse.down();
     await page.mouse.move(before.x + 150, before.y + 120, { steps: 10 });
     await page.mouse.up();
+    // A press that moved is a pan, not a tap: it opens nothing.
+    await expect(page).toHaveURL(/\/$/);
     await page.keyboard.press('Delete');
 
     // Dragging a node only pans the view: the nodes keep their places.

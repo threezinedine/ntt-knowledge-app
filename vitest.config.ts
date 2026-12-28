@@ -15,6 +15,8 @@ export default defineConfig({
           name: 'web',
           include: ['apps/web/src/**/*.test.{ts,tsx}'],
           environment: 'jsdom',
+          // CSS is stubbed out by default; theme/contrast.test.ts reads tokens.css (?raw).
+          css: { include: [/tokens\.css/] },
         },
       },
     ],
