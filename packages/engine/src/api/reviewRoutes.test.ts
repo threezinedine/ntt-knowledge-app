@@ -1,4 +1,4 @@
-import type { GraphNode, ReviewToday } from '@km/core';
+import { REVIEW_STEPS_DAYS, type GraphNode, type ReviewToday } from '@km/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { canonicalSnapshotJson, readSnapshot } from '../repositories/snapshotRepository.js';
 import { createTestApp, type TestApp } from '../testing/testApp.js';
@@ -117,6 +117,40 @@ describe('GET /api/review: the day', () => {
     const next = await today();
     expect(next.answeredToday.dig).toBe(0);
     expect(digTitles(next)).toHaveLength(6);
+  });
+
+  it.each([
+    { done: 2, wait: 2 }, // due in 1 day, which is also a step
+    { done: 3, wait: 4 },
+    { done: 4, wait: 11 },
+  ])('undoing a delete $wait days after answer $done is no answer', async ({ done, wait }) => {
+    const ids: string[] = [];
+    for (let i = 0; i < 20; i++) ids.push((await node(`N${String(i)}`)).id);
+    const six = ids.slice(0, 6);
+    for (let k = 0; k < done; k++) {
+      if (k > 0) t.tick((REVIEW_STEPS_DAYS[k - 1] ?? 1) * DAY);
+      for (const nodeId of six) await answer({ kind: 'dig', nodeId, result: 'done' });
+    }
+    t.tick(wait * DAY);
+    await t.request('POST', '/api/nodes/delete', { ids: six });
+    await t.request('POST', '/api/restore', { nodes: six });
+    const after = await today();
+    expect(after.answeredToday.dig).toBe(0);
+    expect(digTitles(after)).toHaveLength(6);
+  });
+
+  it('undoing a delete does not use the quota up', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 9; i++) ids.push((await node(`N${String(i)}`)).id);
+    for (const nodeId of ids.slice(0, 3)) await answer({ kind: 'dig', nodeId, result: 'done' });
+    expect((await today()).answeredToday.dig).toBe(3);
+    t.tick(DAY);
+    expect((await today()).answeredToday.dig).toBe(0);
+    await t.request('POST', '/api/nodes/delete', { ids: ids.slice(0, 3) });
+    await t.request('POST', '/api/restore', { nodes: ids.slice(0, 3) });
+    const after = await today();
+    expect(after.answeredToday.dig).toBe(0);
+    expect(digTitles(after)).toHaveLength(6);
   });
 
   it("keeps yesterday's unanswered cards first, before newer candidates", async () => {

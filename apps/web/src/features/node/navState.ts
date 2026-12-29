@@ -12,3 +12,9 @@ export function wantsTitleFocus(state: unknown): boolean {
     state.focusTitle === true
   );
 }
+
+/** Did the app itself get here (so Back stays in the app)? React Router keeps an index. */
+export function canGoBack(): boolean {
+  const state = window.history.state as { idx?: unknown } | null;
+  return typeof state?.idx === 'number' && state.idx > 0;
+}

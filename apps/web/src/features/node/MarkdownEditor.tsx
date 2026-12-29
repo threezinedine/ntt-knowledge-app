@@ -2,12 +2,13 @@ import { markdown } from '@codemirror/lang-markdown';
 import { Prec } from '@codemirror/state';
 import { vim as vimKeys } from '@replit/codemirror-vim';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
-import { Fragment, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react';
+import { Fragment, memo, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react';
 import { useGraph } from '../../api/queries';
 import { Keys } from '../../commands/Keys';
 import { useBindings } from '../../commands/keybindingStore';
 import { useCommandHandler } from '../../commands/registry';
 import { useCommandTooltip, type TooltipProps } from '../../commands/useCommandTooltip';
+import { useDebounced } from '../../hooks/useDebounced';
 import { useNarrowScreen } from '../../hooks/narrowScreen';
 import { useI18n } from '../../i18n/context';
 import { WikiMarkdown } from './WikiMarkdown';
@@ -151,12 +152,26 @@ export function MarkdownEditor({ value, onChange, vim, onExitUp, handle }: Props
         )}
         {mode !== 'edit' && (
           <article className="markdown-preview" data-testid="markdown-preview">
-            <WikiMarkdown>{value}</WikiMarkdown>
+            <Preview text={value} />
           </article>
         )}
       </div>
     </div>
   );
+}
+
+/** Up to this long, the preview keeps up with every key. */
+const LIVE_PREVIEW_CHARS = 5_000;
+const LONG_NOTE_CHARS = 100_000;
+const Rendered = memo(WikiMarkdown);
+
+/**
+ * The note as it will read. Rendering takes longer the longer the note is, so
+ * a long one waits for a pause in the typing instead of holding up every key.
+ */
+function Preview({ text }: { text: string }) {
+  const settled = useDebounced(text, text.length > LONG_NOTE_CHARS ? 500 : 200);
+  return <Rendered>{text.length <= LIVE_PREVIEW_CHARS ? text : settled}</Rendered>;
 }
 
 /**

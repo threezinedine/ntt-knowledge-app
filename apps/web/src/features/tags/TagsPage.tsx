@@ -169,7 +169,7 @@ function TagRow({ node, all, onMove }: { node: TagTreeNode; all: Tag[]; onMove: 
               type="button"
               className="icon danger subtle"
               aria-label={t('tags.delete', { name: tag.name })}
-              // The server refuses too (409); don't offer a dead end.
+              // The engine refuses too (409); don't offer a dead end.
               disabled={hasChildren}
               title={hasChildren ? t('tags.deleteBlocked') : undefined}
               onClick={() => {

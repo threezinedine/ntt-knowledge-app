@@ -72,7 +72,9 @@ import {
   type KmNodeData,
 } from './flowMapping';
 import { edgeIdAt } from './edgeAt';
-import { EdgeMoveContext, type MoveEdge } from './edgeMove';
+import { useGraphAriaLabels } from './ariaLabels';
+import { EdgeMoveContext, type EdgeMove, type MoveEdge } from './edgeMove';
+import { useKeyboardMoves } from './keyboardMoves';
 import { readViewport, writeViewport } from './viewportMemory';
 import { WikilinkEdge } from './WikilinkEdge';
 import { useTagColoring } from './useTagColoring';
@@ -268,23 +270,44 @@ function GraphCanvas() {
   const followId = useRef<string | null>(null);
   /** Likewise the dots of a path just asked for: fitted again once they have settled. */
   const followPath = useRef<readonly string[] | null>(null);
+  /** Are the forces still moving the dots? (Set once they are set up, below.) */
+  const settling = useRef<() => boolean>(() => false);
   const canvasRef = useRef<HTMLDivElement>(null);
   const takeView = () => {
     userMoved.current = true;
     followId.current = null;
     followPath.current = null;
   };
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /** A view chosen without the pointer (a button, a command, a reveal): kept like one moved by hand. */
+  const keepView = useCallback(() => {
+    // Left while the view was still gliding: React Flow has forgotten it by now.
+    if (mounted.current) writeViewport(flow.getViewport());
+  }, [flow]);
   const fitAll = () => {
     takeView();
-    void flow.fitView(fitViewOptions);
+    void flow.fitView(fitViewOptions).then(keepView);
   };
   const zoomIn = () => {
     takeView();
-    void flow.zoomIn();
+    void flow.zoomIn().then(keepView);
   };
   const zoomOut = () => {
     takeView();
-    void flow.zoomOut();
+    void flow.zoomOut().then(keepView);
+  };
+  /** The minimap was the last thing used: React Flow reports its moves like ones of ours. */
+  const onMinimap = useRef(false);
+  const noteMinimap = (target: EventTarget) => {
+    onMinimap.current =
+      target instanceof Element && target.closest('.react-flow__minimap') !== null;
+    if (onMinimap.current) takeView();
   };
   useCommandHandler('km.graph.fitView', fitAll);
   useCommandHandler('km.graph.zoomIn', zoomIn);
@@ -322,9 +345,7 @@ function GraphCanvas() {
         nodes: ids.map((id) => ({ id })),
         duration: 300,
       })
-      .then(() => {
-        writeViewport(flow.getViewport()); // chosen, like a view moved by hand
-      });
+      .then(keepView);
   };
   // Focus goes to the path when it is asked for, not when it is shown again on coming back.
   const [pathAsked, setPathAsked] = useState(0);
@@ -338,7 +359,8 @@ function GraphCanvas() {
     takeView();
     const ids = [from, ...steps.map((s) => s.nodeId)];
     fitPath(ids);
-    followPath.current = ids;
+    // Already at rest: nothing to follow (a later stir must not take the view back).
+    if (settling.current()) followPath.current = ids;
   };
   const pickNote = (placeholder: string, except: string | null, then: (id: string) => void) => {
     openQuickPick({
@@ -437,6 +459,8 @@ function GraphCanvas() {
     },
     onlySelectedEdge !== undefined && !readOnly,
   );
+  const titleOf = (id: string) => nodes.find((n) => n.id === id)?.data.label ?? '?';
+
   // Dragging a link's end onto another dot (see edgeMove.ts).
   const movingEdge = useUpdateEdge();
   const movedToast = useUndoToast();
@@ -533,17 +557,43 @@ function GraphCanvas() {
     );
   };
 
+  // Stable while drawing: a new value would redraw every link on every frame.
+  const moveNow = useRef({ moveEdge, takeView });
+  useEffect(() => {
+    moveNow.current = { moveEdge, takeView };
+  });
+  const edgeMove = useMemo<EdgeMove | null>(
+    () =>
+      readOnly
+        ? null
+        : {
+            move: (...args) => {
+              moveNow.current.moveEdge(...args);
+            },
+            onStart: () => {
+              moveNow.current.takeView();
+            },
+          },
+    [readOnly],
+  );
   // Auto layout (forces): the dots place themselves; see forceLayout.ts.
   const auto = settings.autoLayout;
+  const ariaLabels = useGraphAriaLabels({ canMove: !auto && !readOnly, canDelete: !readOnly });
+  const keyMoves = useKeyboardMoves({
+    auto,
+    save: (items) => movePositions.mutateAsync({ items }),
+    onNodesChange,
+    setNodes,
+  });
   const forces = useForceLayout({
     enabled: auto,
     nodes,
     edges,
     settings,
     setNodes,
-    // The first rest: back on the revealed node (it moved while settling), or
-    // the whole graph, unless the user already took the view elsewhere.
-    onSettled: () => {
+    // At rest: back on the revealed node (it moved while settling), or
+    // (the first time) the whole graph, unless the user already took the view elsewhere.
+    onSettled: (first) => {
       const follow = followId.current;
       followId.current = null;
       const path = followPath.current;
@@ -551,12 +601,17 @@ function GraphCanvas() {
       if (path !== null) {
         fitPath(path);
       } else if (follow !== null) {
-        void flow.fitView({ nodes: [{ id: follow }], maxZoom: 1.5, duration: 300 });
-      } else if (!userMoved.current) {
+        void flow.fitView({ nodes: [{ id: follow }], maxZoom: 1.5, duration: 300 }).then(keepView);
+      } else if (first && !userMoved.current) {
         void flow.fitView({ ...fitViewOptions, duration: 300 });
       }
     },
   });
+
+  const { moving } = forces;
+  useEffect(() => {
+    settling.current = moving;
+  }, [moving]);
 
   // A revealed dot moves while the forces settle: the view follows it.
   useEffect(() => {
@@ -574,11 +629,11 @@ function GraphCanvas() {
     if (!revealReady) return;
     userMoved.current = true;
     followPath.current = null; // this is what is looked at now
-    followId.current = reveal;
-    void flow.fitView({ nodes: [{ id: reveal }], maxZoom: 1.5, duration: 300 });
+    followId.current = settling.current() ? reveal : null;
+    void flow.fitView({ nodes: [{ id: reveal }], maxZoom: 1.5, duration: 300 }).then(keepView);
     setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === reveal })));
     void navigate(location, { replace: true, state: null }); // once
-  }, [revealReady, reveal, flow, setNodes, navigate, location]);
+  }, [revealReady, reveal, flow, keepView, setNodes, navigate, location]);
 
   // React Flow owns interactive state (dragging, selection); the server is the
   // source of truth, so re-sync whenever a fresh snapshot arrives.
@@ -646,8 +701,6 @@ function GraphCanvas() {
       },
     };
   }, [hoveredId, adjacency, shownPath]);
-
-  const titleOf = (id: string) => nodes.find((n) => n.id === id)?.data.label ?? '?';
 
   const toMenuNode = (n: KmFlowNode) => ({ id: n.id, title: n.data.label });
   const selectedMenuNodes = () => nodes.filter((n) => n.selected).map(toMenuNode);
@@ -726,6 +779,10 @@ function GraphCanvas() {
       onKeyDown={onKeyDown}
       onPointerDownCapture={(e) => {
         pressAt.current = { x: e.clientX, y: e.clientY };
+        noteMinimap(e.target);
+      }}
+      onWheelCapture={(e) => {
+        noteMinimap(e.target);
       }}
       style={
         {
@@ -750,7 +807,7 @@ function GraphCanvas() {
       <GraphMarkers />
       <GraphHighlightContext value={highlight}>
         <EdgeRenameContext value={edgeRename}>
-          <EdgeMoveContext value={readOnly ? null : { move: moveEdge, onStart: takeView }}>
+          <EdgeMoveContext value={edgeMove}>
             <ReactFlow<KmFlowNode, KmFlowEdge>
               nodes={nodes}
               edges={drawnEdges}
@@ -776,7 +833,8 @@ function GraphCanvas() {
               // (which grows with link count) changes.
               nodeOrigin={nodeOrigin}
               connectionLineStyle={{ stroke: 'var(--graph-accent)', strokeWidth: 1.5 }}
-              onNodesChange={onNodesChange}
+              onNodesChange={keyMoves.onNodesChange}
+              ariaLabelConfig={ariaLabels}
               onEdgesChange={onEdgesChange}
               onConnect={setPendingConnection}
               onBeforeDelete={onBeforeDelete}
@@ -788,10 +846,11 @@ function GraphCanvas() {
               }}
               onMoveEnd={(event, viewport) => {
                 // Only views the user chose: a fit of ours is redone anyway.
-                if (event) writeViewport(viewport);
+                if (event || onMinimap.current) writeViewport(viewport);
               }}
               onNodeDragStart={(_event, _node, dragged) => {
                 takeView();
+                keyMoves.dragStarted();
                 setDragging(true);
                 if (auto) {
                   forces.hold(dragged);
@@ -808,6 +867,7 @@ function GraphCanvas() {
                 setDragging(false);
                 // Forces: the dot goes back to them; nothing is saved (see forceLayout.ts).
                 if (auto) {
+                  keyMoves.dragStopped([]);
                   forces.release();
                   return;
                 }
@@ -818,6 +878,7 @@ function GraphCanvas() {
                   ...[...pushedNow.current].map(([id, position]) => ({ id, position })),
                 ];
                 pushedNow.current = new Map();
+                keyMoves.dragStopped(items.map((i) => i.id));
                 movePositions.mutate({ items }); // failures show in the panel below
               }}
               onNodeClick={(event, node) => {

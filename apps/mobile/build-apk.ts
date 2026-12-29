@@ -39,7 +39,7 @@ const env = {
   ]),
 };
 
-// `sh gradlew`: the wrapper isn't executable in git.
+// `sh gradlew`: works whether or not the checkout kept the wrapper executable.
 const [command, args] = windows
   ? ['cmd.exe', ['/c', 'gradlew.bat', 'assembleDebug']]
   : ['sh', ['gradlew', 'assembleDebug']];

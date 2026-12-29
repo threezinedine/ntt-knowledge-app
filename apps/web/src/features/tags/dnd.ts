@@ -10,8 +10,6 @@ export const TAG_MIME = 'application/x-km-tag';
  */
 let activeTagDrag: string | null = null;
 
-export const activeDraggedTag = (): string | null => activeTagDrag;
-
 /** Props that make an element a draggable tag. */
 export function tagDragSource(tagId: string) {
   return {

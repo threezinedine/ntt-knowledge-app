@@ -229,6 +229,10 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
         return;
       }
       case 'import': {
+        if (options.readOnly) {
+          post({ type: 'imported', id: msg.id, error: 'This device can only read' });
+          return;
+        }
         if (!pool) {
           post({ type: 'imported', id: msg.id, error: 'No file storage here' });
           return;

@@ -23,6 +23,11 @@ services:
       KM_PUBLIC_URL: ${KM_PUBLIC_URL:-}
       KM_LOG_LEVEL: ${KM_LOG_LEVEL:-info}
       KM_HUB_KEEP_VERSIONS: ${KM_HUB_KEEP_VERSIONS:-100}
+    logging: # Docker keeps logs for ever by default
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
     volumes:
       # The hub's versions (km.sqlite) and, if you add one, level-config.json.
       - km-data:/data

@@ -67,3 +67,19 @@ describe('snapshotFingerprint (fixed clock)', () => {
     expect(snapshotFingerprint(db)).not.toBe(before);
   });
 });
+
+describe('snapshotFingerprint on a big table', () => {
+  it('moves on every 1 ms step (a float sum would drop some)', () => {
+    let clock = 1_700_000_000_001;
+    repos = createRepositories({ db, now: () => clock++, newId: () => crypto.randomUUID() });
+    let id = '';
+    for (let i = 0; i < 6_000; i++) id = repos.nodes.create(nodeData(`N${String(i)}`)).id;
+    const bump = db.prepare('UPDATE nodes SET updated_at = updated_at + 1 WHERE id = ?');
+    const seen = new Set([snapshotFingerprint(db)]);
+    for (let i = 0; i < 20; i++) {
+      bump.run(id);
+      seen.add(snapshotFingerprint(db));
+    }
+    expect(seen.size).toBe(21);
+  });
+});

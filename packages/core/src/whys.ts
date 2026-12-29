@@ -34,7 +34,7 @@ export interface WhyItem {
   children: WhyItem[];
 }
 
-/** As sent to the API: ids may be left out (the server assigns them). */
+/** As sent to the API: ids may be left out (the engine assigns them). */
 export interface WhyItemInput {
   id?: string | undefined;
   question: string;

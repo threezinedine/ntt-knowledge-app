@@ -102,6 +102,16 @@ async function writeNow(): Promise<void> {
   }
 }
 
+/** Null when the user closed the picker; any other failure is an error to show. */
+async function unlessCancelled<T>(picked: Promise<T>): Promise<T | null> {
+  try {
+    return await picked;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return null;
+    throw error;
+  }
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 let started = false;
 
@@ -113,11 +123,10 @@ export function startDiskFile(): void {
     clearTimeout(timer);
     timer = setTimeout(() => void write(), 1_500);
   });
-  // A reload (after a pull, an opened file) mustn't drop the write waiting above.
+  // Before a reload (after a pull, a restore, an opened file) always: the news of
+  // that change may not be here yet, and the write waiting above would be dropped.
   onBeforeReload(async () => {
-    if (timer === undefined) return;
     clearTimeout(timer);
-    timer = undefined;
     await write();
   });
   void kv<Handle | undefined>('readonly', (s) => s.get('handle'))
@@ -137,15 +146,13 @@ export async function chooseDiskFile(): Promise<string | null> {
       showSaveFilePicker: (o: object) => Promise<Handle>;
     }
   ).showSaveFilePicker;
-  let picked: Handle;
-  try {
-    picked = await pick({
+  const picked = await unlessCancelled(
+    pick({
       suggestedName: 'knowledge-manager.sqlite',
       types: [{ description: 'SQLite database', accept: { 'application/x-sqlite3': ['.sqlite'] } }],
-    });
-  } catch {
-    return null; // cancelled
-  }
+    }),
+  );
+  if (picked === null) return null;
   handle = picked;
   await kv('readwrite', (s) => s.put(picked, 'handle')).catch(() => undefined);
   set({ name: picked.name, paused: false, error: false });
@@ -176,15 +183,14 @@ export async function pickDatabaseFile(): Promise<Uint8Array | null> {
     }
   ).showOpenFilePicker;
   if (!pick) return null;
-  try {
-    const [file] = await pick({
+  const files = await unlessCancelled(
+    pick({
       types: [{ description: 'SQLite database', accept: { 'application/x-sqlite3': ['.sqlite'] } }],
-    });
-    if (!file) return null;
-    return new Uint8Array(await (await file.getFile()).arrayBuffer());
-  } catch {
-    return null;
-  }
+    }),
+  );
+  const file = files?.[0];
+  if (!file) return null;
+  return new Uint8Array(await (await file.getFile()).arrayBuffer());
 }
 
 /** Writes markdown files into a folder the user picks; false if cancelled or unsupported. */
@@ -197,12 +203,8 @@ export async function writeToFolder(
     }
   ).showDirectoryPicker;
   if (!pick) return null;
-  let dir: FileSystemDirectoryHandle;
-  try {
-    dir = await pick({ mode: 'readwrite' });
-  } catch {
-    return null;
-  }
+  const dir = await unlessCancelled(pick({ mode: 'readwrite' }));
+  if (dir === null) return null;
   // A folder of its own each time: never over notes already in the picked folder
   // (an Obsidian vault, say), and no stale notes of deleted nodes mixed in.
   const name = `km-export-${new Date().toISOString().replace(/[:.]/g, '-')}`;

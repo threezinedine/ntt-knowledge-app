@@ -61,6 +61,7 @@ has no sign-in, so anyone on your network could read and overwrite it.
 | `KM_ALLOWED_HOSTS`     | _(empty)_   | Extra hostnames (`*.ts.net` and IP addresses are allowed already)         |
 | `KM_PUBLIC_URL`        | _(empty)_   | The hub's `https://…ts.net` address, offered to browsers on insecure ones |
 | `KM_HUB_KEEP_VERSIONS` | `100`       | How many versions to keep                                                 |
+| `KM_LOG_LEVEL`         | `info`      | Server log level                                                          |
 
 Inside the container the database is `/data/km.sqlite` and the level table, if you add
 one, is `/data/level-config.json`.

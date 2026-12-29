@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createWikilinkResolver,
   linkMentions,
+  liveWikilinks,
   parseWikilinks,
   renameWikilinks,
   wikilinkPairs,
@@ -234,5 +235,38 @@ describe('wikilinkSyncInputSchema', () => {
     expect(wikilinkSyncInputSchema.safeParse({ created: false }).success).toBe(true);
     expect(wikilinkSyncInputSchema.safeParse({}).success).toBe(false);
     expect(wikilinkSyncInputSchema.safeParse({ created: true, x: 1 }).success).toBe(false);
+  });
+});
+
+describe('one long unbroken line (a hex dump, a row of brackets)', () => {
+  const N = 200_000;
+  it.each([
+    ['letters', 'deadbeef'.repeat(N / 8)],
+    ['dots', 'a.'.repeat(N / 2)],
+    ['backticks', '`'.repeat(N)],
+    ['tildes', '~'.repeat(N)],
+    ['opening brackets', '['.repeat(N)],
+    ['opening tags', '<a'.repeat(N / 2)],
+    ['open links', '[a]('.repeat(N / 4)],
+  ])('takes linear time: %s', (_name, line) => {
+    const start = Date.now();
+    expect(linkMentions(`${line} Redis`, ['Redis'])).toBe(`${line} [[Redis]]`);
+    expect(liveWikilinks(`${line} [[Redis]]`)).toHaveLength(1);
+    // Quadratic, each took from seconds to minutes.
+    expect(Date.now() - start).toBeLessThan(1_000);
+  });
+
+  it('still leaves links, tags, URLs and addresses alone', () => {
+    for (const text of [
+      '[Redis](x) and [see Redis]',
+      '<b title="Redis">',
+      'https://redis.io/Redis',
+      '(https://x.y/Redis)',
+      'mail redis@redis.io',
+      '![Redis](a.png)',
+      '[a [Redis] b',
+    ]) {
+      expect(linkMentions(text, ['Redis'])).toBe(text);
+    }
   });
 });

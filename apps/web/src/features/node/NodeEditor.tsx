@@ -18,7 +18,7 @@ import { TitleField, type FieldHandle } from './TitleField';
 import { setVimMode, useVimMode } from '../../settings/vimSetting';
 
 /**
- * Owns the local draft. It is initialised from the server once (the parent
+ * Owns the local draft. It is initialised from the stored note once (the parent
  * keys this component by node id) and never overwritten by refetches, so a
  * background refresh can't clobber what the user is typing.
  */
@@ -33,7 +33,8 @@ export function NodeEditor({ node }: { node: GraphNode }) {
     (value: Draft) => updateNode({ id: node.id, patch: draftToPatch(value) }),
     [node.id, updateNode],
   );
-  const autosave = useAutosave(save);
+  const titleValid = nodeTitleSchema.safeParse(draft.title).success;
+  const autosave = useAutosave(save, { invalid: !titleValid });
   const { t, errorText } = useI18n();
 
   // [[Wikilinks]]: once the user leaves a node they edited (not while typing,
@@ -151,8 +152,6 @@ export function NodeEditor({ node }: { node: GraphNode }) {
   };
   useCommandHandler('km.node.toggleShortName', toggleShort, hasShort);
   const shortTip = useCommandTooltip('km.node.toggleShortName');
-
-  const titleValid = nodeTitleSchema.safeParse(draft.title).success;
 
   const change = (patch: Partial<Draft>) => {
     const next = { ...draft, ...patch };

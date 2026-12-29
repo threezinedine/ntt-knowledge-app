@@ -141,6 +141,19 @@ test.describe('5 Whys', () => {
     await expect(d.getByText('No sessions yet.')).toBeVisible();
   });
 
+  test('Escape pressed again and again never drops a pasted draft', async ({ page, api }) => {
+    const node = await api.createNode({ title: 'Kept' });
+    await page.goto(`/nodes/${node.id}`);
+    await page.getByRole('button', { name: 'Open 5 Whys' }).click();
+    const dialog = page.getByRole('dialog', { name: /Kept/ });
+    await dialog.getByRole('button', { name: 'Add' }).click();
+    await dialog.getByRole('textbox').last().fill('my draft');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(dialog.getByRole('textbox').last()).toHaveValue('my draft');
+  });
+
   test('a level-up while the dialog is open doesn’t take its Escape', async ({ page, api }) => {
     const tag = await api.createTag('Hardware');
     for (let i = 0; i < 3; i++) await api.createNode({ title: `N${i}`, tagIds: [tag.id] });

@@ -16,6 +16,8 @@ const config: CapacitorConfig = {
     // plain-http LAN hub isn't blocked as mixed content from the app's https page.
     // Cleartext itself is allowed in AndroidManifest.xml (usesCleartextTraffic).
     CapacitorHttp: { enabled: true },
+    // Light icons (clock, battery): the app is dark whatever the phone's theme.
+    SystemBars: { style: 'DARK' },
   },
 };
 

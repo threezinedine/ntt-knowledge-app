@@ -5,15 +5,11 @@ import { useNodeEdges } from '../../api/queries';
 import { ArrowLeftIcon, LinkInIcon, LinkOutIcon } from '../../components/icons';
 import { useNarrowScreen } from '../../hooks/narrowScreen';
 import { useI18n } from '../../i18n/context';
+import { isNativeApp } from '../readOnly';
 import { WikiMarkdown } from './WikiMarkdown';
+import { canGoBack } from './navState';
 import { TagChip } from '../tags/TagChip';
 import { sortTagIds, useTagIndex } from '../tags/useTagIndex';
-
-/** Did the app itself get here (so Back stays in the app)? React Router keeps an index. */
-function canGoBack(): boolean {
-  const state = window.history.state as { idx?: unknown } | null;
-  return typeof state?.idx === 'number' && state.idx > 0;
-}
 
 /** A node to read, not edit (read-only mode, e.g. the phone app). */
 export function NodeView({ node }: { node: GraphNode }) {
@@ -31,7 +27,7 @@ export function NodeView({ node }: { node: GraphNode }) {
   return (
     <div className="node-page node-view">
       <section className="node-main">
-        {narrow && (
+        {(narrow || isNativeApp()) && (
           <button
             type="button"
             className="subtle node-view-back"

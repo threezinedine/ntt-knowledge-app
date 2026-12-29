@@ -60,7 +60,10 @@ test.describe('node editing', () => {
     // Content typed while the title is invalid must still be saved.
     await page.locator('.cm-content').click();
     await page.keyboard.type('Typed with a blank title');
-    await expect(page.getByTestId('save-status')).toHaveText('Saved');
+    await expect
+      .poll(async () => (await api.getNode(node.id)).content)
+      .toBe('Typed with a blank title');
+    await expect(page.getByTestId('save-status')).toHaveText('Unsaved'); // the title isn't
 
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Keep me');
@@ -127,6 +130,84 @@ test.describe('node editing', () => {
     await props.fill('[1, 2]');
     await props.blur();
     await expect(page.getByText('Properties must be a JSON object')).toBeVisible();
+  });
+
+  test('JSON properties are saved without leaving the field; invalid ones count as unsaved', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Keyboard; covered on desktop.');
+    const node = await api.createNode({ title: 'With props' });
+    await page.goto(`/nodes/${node.id}`);
+    const props = page.getByRole('textbox', { name: 'Properties JSON' });
+    const saved = async () => (await api.getNode(node.id)).props;
+
+    await props.fill('{"k":"v"}');
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('.toast', { hasText: 'All changes saved' })).toBeVisible();
+    expect(await saved()).toEqual({ k: 'v' });
+
+    // Left by a shortcut, with no pause: saved on the way out.
+    await props.fill('{"k":"w"}');
+    await page.keyboard.press('Alt+1');
+    await expect(page.getByTestId('graph-canvas')).toBeVisible();
+    await expect.poll(saved).toEqual({ k: 'w' });
+
+    await page.goto(`/nodes/${node.id}`);
+    await props.fill('{"k":');
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('.toast', { hasText: 'Not saved' })).toBeVisible();
+    expect(await saved()).toEqual({ k: 'w' });
+
+    // Emptied to paste something else: a pause there is no wish to have none...
+    await props.fill('');
+    await page.waitForTimeout(800); // longer than the save's pause
+    expect(await saved()).toEqual({ k: 'w' });
+    await props.fill('{"a": oops');
+    await page.keyboard.press('Alt+1');
+    await expect(page.getByTestId('graph-canvas')).toBeVisible();
+    expect(await saved()).toEqual({ k: 'w' });
+    // ...but leaving it empty is.
+    await page.goto(`/nodes/${node.id}`);
+    await props.fill('');
+    await props.blur();
+    await expect.poll(saved).toEqual({});
+  });
+
+  test('a long line of code scrolls by itself, not the whole preview', async ({ page, api }) => {
+    const node = await api.createNode({
+      title: 'Wide',
+      content: `Text\n\n\`\`\`\n${'long '.repeat(80)}\n\`\`\`\n`,
+    });
+    await page.goto(`/nodes/${node.id}`);
+    await page.getByRole('tab', { name: 'Preview' }).click();
+    const pane = await page.locator('.markdown-panes').boundingBox();
+    const article = await page.getByTestId('markdown-preview').boundingBox();
+    expect(article?.width ?? 0).toBeLessThanOrEqual((pane?.width ?? 0) + 1);
+    await page.getByRole('tab', { name: 'Split' }).click();
+    const source = await page.locator('.markdown-source').boundingBox();
+    const beside = await page.getByTestId('markdown-preview').boundingBox();
+    expect(Math.abs((source?.width ?? 0) - (beside?.width ?? 0))).toBeLessThan(2);
+  });
+
+  test('a list cut short says how many notes there are', async ({ page, api }) => {
+    test.setTimeout(60_000);
+    await api.createNode({ title: 'First' });
+    await page.evaluate(`(async () => {
+      for (let i = 0; i < 204; i++) {
+        await window.__kmEngine.request('POST', '/nodes', { title: 'Many ' + i });
+      }
+    })()`);
+    await page.goto('/');
+    await showNodeList(page);
+    const list = page.getByRole('navigation', { name: 'Nodes' });
+    await expect(list.getByText('The 200 last edited of 205 nodes.')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search nodes' }).fill('many');
+    await expect(list.getByText('The first 200 matches.')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search nodes' }).fill('first');
+    await expect(list.getByRole('link')).toHaveCount(1);
+    await expect(list.getByText('200')).toHaveCount(0);
   });
 
   test('opening a node puts the caret in its content, ready to type', async ({

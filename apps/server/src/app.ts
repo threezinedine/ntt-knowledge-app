@@ -41,9 +41,21 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const machineName = options.machineName ?? hostname();
   const allowedHost = createHostMatcher(options.allowedHosts ?? [], machineName);
 
+  // Safe for every answer; no page may put the app in a frame.
+  app.addHook('onSend', async (_request, reply) => {
+    void reply.headers({
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'same-origin',
+      'content-security-policy': "frame-ancestors 'none'",
+    });
+  });
   registerErrorHandler(app);
   registerHostGuard(app, allowedHost);
-  app.get('/api/health', () => ({ ok: true }));
+  // Asked every few seconds by Docker: not worth a log line each time.
+  app.get('/api/health', { logLevel: 'warn' }, () => {
+    hub.head(); // the database answers too, not just the process
+    return { ok: true };
+  });
   registerHubRoutes(app, hub, {
     keepVersions: options.hub?.keepVersions ?? 100,
     levelConfig: options.levelConfig ?? DEFAULT_LEVEL_CONFIG,
@@ -66,10 +78,13 @@ async function registerSpa(app: FastifyInstance, root: string): Promise<void> {
   // rebuild) get a real 404 instead of HTML served with the wrong MIME type.
   app.get('/*', (request, reply) => {
     const path = request.url.split('?')[0] ?? '';
-    if (path === '/api' || path.startsWith('/api/') || /\.[a-z0-9]+$/i.test(path)) {
+    if (path === '/api' || path.startsWith('/api/')) {
       reply.callNotFound();
       return reply;
     }
+    // `wildcard: false` only knows the files there were at start-up: look again,
+    // for a web app rebuilt since (sendFile answers 404 when there is none).
+    if (/\.[a-z0-9]+$/i.test(path)) return reply.sendFile(path.slice(1));
     return reply.sendFile('index.html');
   });
 }

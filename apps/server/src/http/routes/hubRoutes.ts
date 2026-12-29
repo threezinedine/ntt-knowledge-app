@@ -12,7 +12,7 @@ import {
   type LevelConfig,
   type Snapshot,
 } from '@km/core';
-import { AppError, ConflictError, replaceWithSnapshot } from '@km/engine';
+import { AppError, ConflictError, replaceWithSnapshot, unreadableRow } from '@km/engine';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { IN_MEMORY, openDatabase } from '../../db/database.js';
@@ -249,6 +249,8 @@ async function sendJson(
 function checkImportable(snapshot: Snapshot): void {
   const db = openDatabase(IN_MEMORY);
   try {
+    const bad = unreadableRow(snapshot);
+    if (bad !== null) throw new Error(bad);
     replaceWithSnapshot(db, snapshot);
   } catch (error) {
     throw new AppError(

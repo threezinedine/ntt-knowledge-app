@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { ApiErrorBody, Tag, Edge, GraphNode } from '@km/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../testing/testApp.js';
@@ -70,5 +71,30 @@ describe('ordering and patches', () => {
       color: '#ff0000',
     });
     expect(renamed.body).toMatchObject({ name: 'Job', color: '#ff0000' });
+  });
+});
+
+describe('a read-only device (the phone app)', () => {
+  it('refuses every write but its own sync', async () => {
+    const ro = await createTestApp({ readOnly: true });
+    const id = crypto.randomUUID();
+    // Every route in the source, so a new write can't be forgotten here.
+    const source = readFileSync(new URL('../localApi.ts', import.meta.url), 'utf8');
+    const writes = [...source.matchAll(/add\(\s*'([A-Z]+)',\s*'([^']+)'/g)]
+      .map(([, method = '', path = '']) => ({ method, path }))
+      .filter((r) => r.method !== 'GET');
+    expect(writes.length).toBeGreaterThan(20);
+    const allowed = ['POST /sync/connect', 'POST /sync/pull', 'POST /sync/export', 'DELETE /sync'];
+    for (const { method, path } of writes) {
+      const route = `${method} ${path}`;
+      const res = await ro.request<ApiErrorBody>(
+        method,
+        `/api${path.replace(/:\w+/g, id)}`,
+        method === 'DELETE' ? undefined : {},
+      );
+      if (allowed.includes(route)) expect(res.status, route).not.toBe(403);
+      else expect([res.status, res.body.error.reason], route).toEqual([403, 'READ_ONLY']);
+    }
+    await ro.close();
   });
 });

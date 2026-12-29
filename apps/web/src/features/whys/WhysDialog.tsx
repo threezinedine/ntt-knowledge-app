@@ -95,6 +95,12 @@ export function WhysDialog({ node, onClose }: Props) {
         e.preventDefault();
         close();
       }}
+      // A browser lets a page refuse only so many Escapes, then closes the dialog
+      // itself: open it again (with the draft) until the user has answered.
+      onClose={() => {
+        ref.current?.showModal();
+        close();
+      }}
     >
       <header className="whys-header">
         {view.kind !== 'list' && (

@@ -65,15 +65,18 @@ export const nodePositionsInputSchema = z.strictObject({
 });
 export type NodePositionsInput = z.infer<typeof nodePositionsInputSchema>;
 
+/** How many notes a list or a search answers with, unless asked for more. */
+export const NODE_LIST_LIMIT = 200;
+
 export const nodeListQuerySchema = z.strictObject({
-  limit: z.coerce.number().int().min(1).max(500).default(200),
+  limit: z.coerce.number().int().min(1).max(500).default(NODE_LIST_LIMIT),
 });
 export type NodeListQuery = z.output<typeof nodeListQuerySchema>;
 
 /** GET /api/nodes/search (see search.ts). */
 export const nodeSearchQuerySchema = z.strictObject({
   q: z.string().trim().min(1).max(NODE_TITLE_MAX),
-  limit: z.coerce.number().int().min(1).max(500).default(200),
+  limit: z.coerce.number().int().min(1).max(500).default(NODE_LIST_LIMIT),
 });
 export type NodeSearchQuery = z.output<typeof nodeSearchQuerySchema>;
 
@@ -81,4 +84,3 @@ export type NodeSearchQuery = z.output<typeof nodeSearchQuerySchema>;
 export const deleteNodesInputSchema = z.strictObject({
   ids: z.array(idSchema).min(1).max(10_000),
 });
-export type DeleteNodesInput = z.input<typeof deleteNodesInputSchema>;

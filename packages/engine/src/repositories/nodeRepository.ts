@@ -323,14 +323,15 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
 
     /**
      * Moves several nodes on the canvas in one transaction (a drag and the
-     * dots it pushed aside): every node must exist, or nothing moves.
+     * dots it pushed aside). Notes deleted meanwhile are skipped: their moves
+     * mean nothing, and must not keep the others from being saved.
      * Layout rows only, like a single `position` patch.
      */
     movePositions(items: readonly { id: string; position: Position }[]): void {
       transaction(db, () => {
         for (const { id, position } of items) {
-          const existing = getOrThrow(id);
-          if (!sameJson(position, existing.position)) writeLayout(id, position);
+          const existing = get(id);
+          if (existing && !sameJson(position, existing.position)) writeLayout(id, position);
         }
       });
     },

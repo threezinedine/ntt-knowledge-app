@@ -156,20 +156,23 @@ test.describe('the path between two notes', () => {
       }
       return all;
     };
+    // The last moves are too small to draw, so the dots look still a moment before the
+    // forces rest and the view glides to them: only where it all ends counts.
     await expect(async () => {
       const before = await boxes();
       await page.waitForTimeout(500);
-      expect(await boxes()).toEqual(before);
+      const after = await boxes();
+      expect(after).toEqual(before);
+      const box = await panel(page).boundingBox();
+      const canvas = await page.getByTestId('graph-canvas').boundingBox();
+      if (!box || !canvas) throw new Error('no panel or canvas');
+      for (const { x, y, width, height } of after) {
+        expect(x).toBeGreaterThan(box.x + box.width); // beside the box, not under it
+        expect(x + width).toBeLessThan(canvas.x + canvas.width);
+        expect(y).toBeGreaterThan(canvas.y);
+        expect(y + height).toBeLessThan(canvas.y + canvas.height);
+      }
     }).toPass({ timeout: 20_000 });
-    const box = await panel(page).boundingBox();
-    const canvas = await page.getByTestId('graph-canvas').boundingBox();
-    if (!box || !canvas) throw new Error('no panel or canvas');
-    for (const { x, y, width, height } of await boxes()) {
-      expect(x).toBeGreaterThan(box.x + box.width); // beside the box, not under it
-      expect(x + width).toBeLessThan(canvas.x + canvas.width);
-      expect(y).toBeGreaterThan(canvas.y);
-      expect(y + height).toBeLessThan(canvas.y + canvas.height);
-    }
   });
 
   test('a note revealed after asking for a path stays the one in view', async ({
@@ -194,9 +197,15 @@ test.describe('the path between two notes', () => {
     await page.getByRole('menuitem', { name: 'Reveal in Graph' }).click();
     await expect(dot(page, e.id).locator('.km-node')).toHaveClass(/is-selected/);
 
-    await page.waitForTimeout(5_000); // the dots settle, which fits the view once
+    // The dots settle, which fits the view once: wait until nothing has moved for a while.
+    const spot = () => dot(page, e.id).locator('.km-node').boundingBox();
+    await expect(async () => {
+      const before = await spot();
+      await page.waitForTimeout(1500);
+      expect(await spot()).toEqual(before);
+    }).toPass({ timeout: 20_000 });
     const canvas = await page.getByTestId('graph-canvas').boundingBox();
-    const box = await dot(page, e.id).locator('.km-node').boundingBox();
+    const box = await spot();
     if (!canvas || !box) throw new Error('not drawn');
     expect(Math.abs(box.x + box.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(80);
     expect(Math.abs(box.y + box.height / 2 - (canvas.y + canvas.height / 2))).toBeLessThan(80);

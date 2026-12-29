@@ -116,6 +116,12 @@ export function createWikilinkRepository(
       };
 
       const renames: { from: string; to: string }[] = [];
+      // A name with [, ] or | can't be a link's target: the old one stays
+      // remembered, for the next rename.
+      const rename = (key: PendingKey, from: string, to: string) => {
+        if (linkableTarget(to.trim())) renames.push({ from, to });
+        else remember(key, id, from);
+      };
       if (
         previousTitle !== null &&
         previousTitle.trim() !== self.title.trim() &&
@@ -124,7 +130,7 @@ export function createWikilinkRepository(
         !nameTaken(previousTitle) &&
         !titleTaken(self.title)
       ) {
-        renames.push({ from: previousTitle, to: self.title });
+        rename(PENDING_RENAMES_KEY, previousTitle, self.title);
       }
       if (previousShort !== null && !isOwn(previousShort) && !nameTaken(previousShort)) {
         // To the new short name, or the title when there is none (or it is another node's).
@@ -133,7 +139,7 @@ export function createWikilinkRepository(
           shortTitle !== null && linkableTarget(shortTitle) && !nameTaken(shortTitle)
             ? shortTitle
             : self.title;
-        if (!titleTaken(to)) renames.push({ from: previousShort, to });
+        if (!titleTaken(to)) rename(PENDING_SHORT_RENAMES_KEY, previousShort, to);
       }
       const titleIsNew = previousTitle === null || titleKey(previousTitle) !== titleKey(self.title);
       // Short names are matched as written, so a change of case counts.

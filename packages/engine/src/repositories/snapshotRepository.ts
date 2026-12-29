@@ -76,10 +76,40 @@ export function snapshotFingerprint(db: Database): string {
   return SNAPSHOT_TABLES.map((table) => {
     const tombstones = 'deleted_at' in snapshotRowSchemas[table].shape ? 'COUNT(deleted_at)' : '0';
     const row = db
-      .prepare(`SELECT COUNT(*) AS n, ${tombstones} AS d, TOTAL(updated_at) AS s FROM ${table}`)
-      .get() as { n: number; d: number; s: number };
-    return `${String(row.n)}:${String(row.d)}:${String(row.s)}`;
+      // As text, exact: TOTAL() is a float, which drops 1 ms steps on big tables.
+      .prepare(
+        `SELECT COUNT(*) AS n, ${tombstones} AS d, CAST(SUM(updated_at) AS TEXT) AS s FROM ${table}`,
+      )
+      .get() as { n: number; d: number; s: string | null };
+    return `${String(row.n)}:${String(row.d)}:${row.s ?? '0'}`;
   }).join('|');
+}
+
+/**
+ * What makes a snapshot unusable though every column has the right type: JSON
+ * columns the app couldn't read back (one bad row would fail the whole graph).
+ * Null when all is well.
+ */
+export function unreadableRow(snapshot: Snapshot): string | null {
+  const parse = (text: string): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+  };
+  for (const table of ['nodes', 'edges'] as const) {
+    for (const row of snapshot.tables[table]) {
+      const props = parse(row.props);
+      if (typeof props !== 'object' || props === null || Array.isArray(props)) {
+        return `${table} ${row.id}: props is not a JSON object`;
+      }
+    }
+  }
+  for (const row of snapshot.tables.why_sessions) {
+    if (!Array.isArray(parse(row.whys))) return `why_sessions ${row.id}: whys is not a JSON array`;
+  }
+  return null;
 }
 
 /** Everything a snapshot carries, read in one transaction (a consistent picture). */

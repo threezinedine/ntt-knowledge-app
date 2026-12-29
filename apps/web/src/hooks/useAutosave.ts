@@ -7,9 +7,8 @@ export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error';
 const flushers = new Set<() => Promise<boolean>>();
 
 /**
- * Saves every pending edit now, skipping debounce and retry backoff: right
- * after signing in again (a save failed while signed out), and before
- * signing out (a save after that would be refused).
+ * Saves every pending edit now, skipping debounce and retry backoff: on
+ * Ctrl+S, and before anything that reads or replaces the whole copy.
  */
 export async function flushAllAutosaves(): Promise<boolean> {
   const results = await Promise.all([...flushers].map((flush) => flush()));
@@ -22,6 +21,8 @@ export interface AutosaveOptions {
   /** First retry delay after a failed save; doubles up to `maxRetryMs`. */
   retryMs?: number;
   maxRetryMs?: number;
+  /** What is on screen can't be saved as it is (all of it, or a part that is left out): it counts as unsaved. */
+  invalid?: boolean;
 }
 
 /**
@@ -38,7 +39,7 @@ export interface AutosaveOptions {
  */
 export function useAutosave<T>(
   save: (value: T) => Promise<unknown>,
-  { delayMs = 500, retryMs = 2_000, maxRetryMs = 30_000 }: AutosaveOptions = {},
+  { delayMs = 500, retryMs = 2_000, maxRetryMs = 30_000, invalid = false }: AutosaveOptions = {},
 ) {
   const [status, setStatus] = useState<SaveStatus>('saved');
   const pending = useRef<{ value: T } | null>(null);
@@ -102,19 +103,32 @@ export function useAutosave<T>(
     [delayMs, flush],
   );
 
+  /** Forgets the edit that waits to be saved: what is typed since makes it a half-way state. */
+  const drop = useCallback(() => {
+    clearTimeout(timer.current);
+    pending.current = null;
+    if (!inFlight.current) setStatus('saved'); // else the running save says it
+  }, []);
+
+  const invalidRef = useRef(invalid);
+  useEffect(() => {
+    invalidRef.current = invalid;
+  }, [invalid]);
+
   // Flush when the page goes away or into the background.
   useEffect(() => {
     const onHide = () => {
       if (document.visibilityState === 'hidden') void flush();
     };
     const onPageHide = () => void flush();
-    flushers.add(flush);
+    const flusher = async () => (await flush()) && !invalidRef.current;
+    flushers.add(flusher);
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onPageHide);
-      flushers.delete(flush);
+      flushers.delete(flusher);
       clearTimeout(timer.current);
       void flush(); // unmount (e.g. navigating to another node)
     };
@@ -122,7 +136,7 @@ export function useAutosave<T>(
 
   // Warn before closing/reloading with unsaved work.
   useEffect(() => {
-    if (status === 'saved') return;
+    if (status === 'saved' && !invalid) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       // A pull or restore reloads on purpose: its data replaces this edit anyway.
       if (isReloading()) return;
@@ -132,7 +146,12 @@ export function useAutosave<T>(
     return () => {
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [status]);
+  }, [status, invalid]);
 
-  return { status, update, flush };
+  return {
+    status: invalid && status === 'saved' ? ('dirty' as const) : status,
+    update,
+    drop,
+    flush,
+  };
 }

@@ -5,7 +5,6 @@ import { z } from 'zod';
  * and time-ordered (good B-tree locality, sortable by creation time).
  */
 export const idSchema = z.uuid();
-export type Id = z.infer<typeof idSchema>;
 
 /** Unix epoch milliseconds. */
 export const timestampSchema = z.number().int().nonnegative();

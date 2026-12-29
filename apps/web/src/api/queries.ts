@@ -29,7 +29,7 @@ import {
 } from '@tanstack/react-query';
 import { flushAllAutosaves } from '../hooks/useAutosave';
 import { reloadAfterClosing } from '../local/engine';
-import { api } from './client';
+import { api, ApiError } from './client';
 
 /**
  * Query-key factory. Structural changes (create/delete) invalidate broadly;
@@ -126,13 +126,31 @@ const wikilinkTargets = (content: string): string =>
 /** Shown after the reload that follows a pull (the page is rebuilt from the new data). */
 export const PULLED_NOTE_KEY = 'km.sync.pulledNote';
 
-/** Waits for saves already running (a flush that finds one returns before it ends). */
-async function settleSaves(qc: QueryClient): Promise<void> {
-  await flushAllAutosaves();
+/**
+ * Saves pending edits and waits for saves already running (a flush that finds
+ * one returns before it ends). False: something on screen couldn't be saved.
+ */
+async function settleSaves(qc: QueryClient): Promise<boolean> {
+  const saved = await flushAllAutosaves();
   // This mutation counts itself.
   for (let waited = 0; qc.isMutating() > 1 && waited < 5_000; waited += 50) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  return saved;
+}
+
+/** Before sending this device's copy: it must hold what is on screen. */
+async function saveBeforeSending(qc: QueryClient): Promise<void> {
+  if (await settleSaves(qc)) return;
+  const message = "An edit on this page couldn't be saved";
+  throw new ApiError(409, { error: { code: 'CONFLICT', reason: 'EDIT_NOT_SAVED', message } });
+}
+
+/** Before replacing it: an edit that couldn't be saved is a change too, so the user is asked. */
+async function saveBeforeReplacing(qc: QueryClient, force: boolean): Promise<void> {
+  if ((await settleSaves(qc)) || force) return;
+  const message = "An edit on this page couldn't be saved and would be lost";
+  throw new ApiError(409, { error: { code: 'CONFLICT', reason: 'SYNC_LOCAL_CHANGES', message } });
 }
 
 export function useSyncConnect() {
@@ -174,7 +192,7 @@ export function useSyncExport() {
     mutationKey: keys.sync,
     meta: NOT_AN_EDIT,
     mutationFn: async (input: SyncExportInput) => {
-      await settleSaves(qc);
+      await saveBeforeSending(qc);
       return api.sync.exportTo(input);
     },
     // Sent to the linked hub while it was empty: the status changes.
@@ -185,17 +203,20 @@ export function useSyncExport() {
 /** Saves pending edits first, so what is pushed is what is on screen. */
 export function useSyncPush() {
   const qc = useQueryClient();
+  const invalidate = useInvalidateGraph();
   return useMutation({
     mutationKey: keys.sync,
     meta: NOT_AN_EDIT,
     mutationFn: async (force: boolean) => {
-      await settleSaves(qc);
+      await saveBeforeSending(qc);
       return api.sync.push(force);
     },
     onSuccess: (status) => {
       qc.setQueryData(keys.sync, status);
       void qc.invalidateQueries({ queryKey: keys.hubVersions });
     },
+    // Links to a note just renamed are rewritten before the hub is asked, so even if it refuses.
+    onSettled: () => void invalidate(),
   });
 }
 
@@ -211,7 +232,7 @@ export function useSyncPull() {
     mutationKey: keys.sync,
     meta: NOT_AN_EDIT,
     mutationFn: async (force: boolean) => {
-      await settleSaves(qc);
+      await saveBeforeReplacing(qc, force);
       return api.sync.pull(force);
     },
     onSuccess: (status) => {
@@ -249,7 +270,7 @@ export function useSyncRestore() {
     mutationKey: keys.sync,
     meta: NOT_AN_EDIT,
     mutationFn: async ({ version, force }: { version: number; force: boolean }) => {
-      await settleSaves(qc);
+      await saveBeforeReplacing(qc, force);
       return api.sync.restore(version, force);
     },
     onSuccess: (_status, { version }) => {
@@ -308,20 +329,19 @@ export const useTags = () => useQuery({ queryKey: keys.tags, queryFn: api.tags.l
  * Anything touching nodes or edges can change lists, the graph and neighbour
  * panels; creating or deleting them also changes EXP.
  */
-function useInvalidateGraph({ exp = false } = {}) {
+function useInvalidateGraph() {
   const qc = useQueryClient();
   return () =>
     Promise.all([
       qc.invalidateQueries({ queryKey: keys.nodes }),
       qc.invalidateQueries({ queryKey: keys.graph }),
       qc.invalidateQueries({ queryKey: keys.relations }),
-      // Exp covers review; without it, a new link can still end a link card.
-      qc.invalidateQueries({ queryKey: exp ? keys.exp : keys.review }),
+      qc.invalidateQueries({ queryKey: keys.exp }), // covers review
     ]);
 }
 
 export function useCreateNode() {
-  const invalidate = useInvalidateGraph({ exp: true });
+  const invalidate = useInvalidateGraph();
   return useMutation({
     mutationFn: (input: CreateNodeInput) => api.nodes.create(input),
     onSuccess: invalidate,
@@ -410,7 +430,7 @@ export function useMovePositions() {
 
 export function useDeleteNodes() {
   const qc = useQueryClient();
-  const invalidate = useInvalidateGraph({ exp: true });
+  const invalidate = useInvalidateGraph();
   return useMutation({
     mutationFn: (ids: string[]) => api.nodes.remove(ids),
     onSuccess: async (_, ids) => {
@@ -426,7 +446,7 @@ export function useDeleteNodes() {
 /** Undo of deletes. Plain callback, not a mutation: whoever offered it may be gone by then. */
 export function useRestore() {
   const qc = useQueryClient();
-  const invalidate = useInvalidateGraph({ exp: true });
+  const invalidate = useInvalidateGraph();
   return async (input: RestoreInput): Promise<void> => {
     await api.restore(input);
     await Promise.all([invalidate(), qc.invalidateQueries({ queryKey: keys.tags })]);
@@ -441,7 +461,7 @@ export function useRestore() {
  * edits of its own (NodeEditor).
  */
 export function useSyncWikilinks() {
-  const invalidate = useInvalidateGraph({ exp: true }); // keys.nodes covers each node's own query
+  const invalidate = useInvalidateGraph(); // keys.nodes covers each node's own query
   return async (id: string, created: boolean): Promise<void> => {
     const { changedIds } = await api.nodes.syncWikilinks(id, { created });
     if (changedIds.length > 0) await invalidate();
@@ -450,7 +470,7 @@ export function useSyncWikilinks() {
 
 /** Once per start: renames left half done (tab closed on the node page) get their links. */
 export function useSyncPendingWikilinks(enabled: boolean) {
-  const invalidate = useInvalidateGraph({ exp: true });
+  const invalidate = useInvalidateGraph();
   const invalidateRef = useRef(invalidate);
   useEffect(() => {
     invalidateRef.current = invalidate;
@@ -467,7 +487,7 @@ export function useSyncPendingWikilinks(enabled: boolean) {
 }
 
 export function useCreateEdge() {
-  const invalidate = useInvalidateGraph({ exp: true });
+  const invalidate = useInvalidateGraph();
   return useMutation({
     mutationFn: (input: CreateEdgeInput) => api.edges.create(input),
     onSuccess: invalidate,
@@ -475,7 +495,7 @@ export function useCreateEdge() {
 }
 
 export function useUpdateEdge() {
-  const invalidate = useInvalidateGraph({ exp: true }); // a moved end earns elsewhere
+  const invalidate = useInvalidateGraph(); // a moved end earns elsewhere
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: UpdateEdgeInput }) =>
       api.edges.update(id, patch),
@@ -484,7 +504,7 @@ export function useUpdateEdge() {
 }
 
 export function useDeleteEdges() {
-  const invalidate = useInvalidateGraph({ exp: true });
+  const invalidate = useInvalidateGraph();
   // onSettled: the canvas removes the edge optimistically, so resync on failure too.
   return useMutation({
     mutationFn: (ids: string[]) => api.edges.remove(ids),
@@ -596,5 +616,3 @@ export function useDeleteWhySession(nodeId: string) {
     onSuccess: () => invalidateWhys(qc, nodeId),
   });
 }
-
-/** Writes a file on the server; nothing cached changes. */

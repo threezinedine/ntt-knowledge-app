@@ -145,16 +145,23 @@ test.describe('graph editor', () => {
       sitterNow && Math.abs(sitterNow.x - onto.x) + Math.abs(sitterNow.y - onto.y),
     ).toBeGreaterThan(10);
     // A slow save must not flash the pushed dot back to where it was.
-    await page.route('**/api/nodes/positions', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      await route.continue();
-    });
+    // (Saves go to the engine's Worker: hold that message back.)
+    await page.evaluate(`
+      window.heldSaves = 0;
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        if (args[0].path !== '/nodes/positions') return send.apply(this, args);
+        window.heldSaves++;
+        setTimeout(() => send.apply(this, args), 800);
+      };
+    `);
     await page.mouse.up();
     for (let i = 0; i < 4; i++) {
       await page.waitForTimeout(150);
       const box = await page.locator(`.react-flow__node[data-id="${sitter.id}"]`).boundingBox();
       expect(Math.abs((box?.x ?? 0) - (sitterNow?.x ?? 0))).toBeLessThan(2);
     }
+    expect(await page.evaluate('window.heldSaves')).toBe(1);
 
     // Saved: the two dots no longer overlap on the server either.
     await expect(async () => {

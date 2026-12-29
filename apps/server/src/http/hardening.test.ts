@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SNAPSHOT_FORMAT, type ApiErrorBody } from '@km/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../testing/testApp.js';
@@ -189,5 +192,29 @@ describe('error codes', () => {
     const res = await t.request<ApiErrorBody>('GET', '/api/nodes');
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('the web app’s files', () => {
+  it('serves files built after the start; missing ones are a JSON 404', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'km-static-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<p>app</p>');
+    const web = await createTestApp({ staticDir: dir });
+    try {
+      writeFileSync(join(dir, 'assets', 'new.js'), 'let a;'); // a rebuild
+      const file = await web.app.inject('/assets/new.js?v=1');
+      expect(file.statusCode).toBe(200);
+      expect(file.headers['content-type']).toContain('javascript');
+      expect(file.headers['x-content-type-options']).toBe('nosniff');
+      const gone = await web.app.inject('/assets/gone.js');
+      expect(gone.statusCode).toBe(404);
+      expect(gone.json<ApiErrorBody>().error.code).toBe('NOT_FOUND');
+      expect((await web.app.inject('/nodes/abc')).body).toBe('<p>app</p>');
+      expect((await web.app.inject('/..%2f..%2fetc/passwd.txt')).statusCode).not.toBe(200);
+    } finally {
+      await web.close();
+      rmSync(dir, { recursive: true });
+    }
   });
 });

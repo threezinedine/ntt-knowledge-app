@@ -1,8 +1,5 @@
 import { z } from 'zod';
-import type { ApiErrorReason, GraphSnapshot } from './api.js';
-import type { ExpSnapshot } from './exp.js';
-import type { GraphNode } from './schemas/node.js';
-import type { Tag } from './schemas/tag.js';
+import type { ApiErrorReason } from './api.js';
 
 /**
  * Sync through the hub: the one server keeps numbered versions of the
@@ -245,7 +242,6 @@ export const syncRestoreInputSchema = z.strictObject({
   /** Overwrite this device's unpushed changes (after the user confirmed). */
   force: z.boolean().default(false),
 });
-export type SyncRestoreInput = z.input<typeof syncRestoreInputSchema>;
 
 /**
  * POST /api/sync/connect (the device's local API): link this device to the
@@ -291,7 +287,6 @@ export const syncActionInputSchema = z.strictObject({
   /** Overwrite anyway (after the user confirmed the warning). */
   force: z.boolean().default(false),
 });
-export type SyncActionInput = z.input<typeof syncActionInputSchema>;
 
 /** GET /api/sync/status (on the device). */
 export type SyncStatus =
@@ -344,17 +339,4 @@ export function syncState(status: SyncStatus): SyncState {
   const behind = hubIsNewer(status);
   if (behind) return status.localChanged ? 'diverged' : 'behind';
   return status.localChanged ? 'changes' : 'upToDate';
-}
-
-/**
- * GET /api/hub/latest/view (on the hub): the newest version as the read-only
- * phone app shows it, already in API shapes, so the phone needs no database.
- */
-export interface PhoneView {
-  head: HubVersion;
-  graph: GraphSnapshot;
-  /** Every live node, in full. */
-  nodes: GraphNode[];
-  tags: Tag[];
-  exp: ExpSnapshot;
 }

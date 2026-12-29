@@ -160,11 +160,8 @@ test.describe('read-only mode (the phone app)', () => {
     await api.createNode({ title: 'Still', position: { x: 0, y: 0 } });
     await api.createNode({ title: 'Other', position: { x: 300, y: 0 } });
     await phoneWithCopy(page, api);
-    const writes: string[] = [];
-    page.on('request', (r) => {
-      if (r.url().includes('/api/') && r.method() !== 'GET')
-        writes.push(`${r.method()} ${r.url()}`);
-    });
+    const stored = async (): Promise<unknown> => (await page.request.get('/api/graph')).json();
+    const storedBefore = await stored();
     const box = async (title: string) => {
       const b = await page.locator('.react-flow__node', { hasText: title }).boundingBox();
       if (!b) throw new Error(`${title} not rendered`);
@@ -187,7 +184,7 @@ test.describe('read-only mode (the phone app)', () => {
     // Dragging a node only pans the view: the nodes keep their places.
     expect(await gap()).toEqual(gapBefore);
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
-    expect(writes).toEqual([]);
+    expect(await stored()).toEqual(storedBefore);
   });
 
   test('the phone finds words in the text, offline too', async ({ page, api, context }) => {

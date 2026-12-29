@@ -29,6 +29,7 @@ import {
   type KmNodeData,
 } from './flowMapping';
 import { useTagColoring } from './useTagColoring';
+import { useGraphAriaLabels } from './ariaLabels';
 import { useForceLayout } from './forceLayout';
 import { shadingOn, useGraphSettings } from './graphSettings';
 import { WikilinkEdge } from './WikilinkEdge';
@@ -119,6 +120,7 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
       deleteLinks([edge]);
     },
   });
+  const ariaLabels = useGraphAriaLabels({ canMove: false, canDelete: false });
   const flow = useReactFlow<KmFlowNode, KmFlowEdge>();
   const [nodes, setNodes, onNodesChange] = useNodesState<KmFlowNode>([]);
   const [edges, setEdges] = useEdgesState<KmFlowEdge>([]);
@@ -202,6 +204,7 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
         nodes={nodes}
         // Brings the measured sizes back: without them the dots blink (toFlowNodes).
         onNodesChange={onNodesChange}
+        ariaLabelConfig={ariaLabels}
         edges={drawnEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}

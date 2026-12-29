@@ -15,7 +15,6 @@ export const LOCAL_GRAPH_MAX_DEPTH = 3;
 export const localGraphQuerySchema = z.strictObject({
   depth: z.coerce.number().int().min(1).max(LOCAL_GRAPH_MAX_DEPTH).default(1),
 });
-export type LocalGraphQuery = z.output<typeof localGraphQuerySchema>;
 
 export type LocalGraphNode = GraphNode & {
   /** Links away from the root (0 = the root). */

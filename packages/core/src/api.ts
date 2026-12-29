@@ -56,6 +56,8 @@ export const API_ERROR_REASONS = [
   'HUB_FUNNEL',
   /** The hub answered with an error of its own (see its log). */
   'HUB_ERROR',
+  /** The app: an edit on this page couldn't be saved, so it would be left out (or lost). */
+  'EDIT_NOT_SAVED',
 ] as const;
 export type ApiErrorReason = (typeof API_ERROR_REASONS)[number];
 

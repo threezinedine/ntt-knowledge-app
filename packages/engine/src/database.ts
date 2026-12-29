@@ -53,6 +53,9 @@ export function userVersion(db: Database): number {
   return row?.user_version ?? 0;
 }
 
+/** Asked again each time (TypeScript would take the first answer for good). */
+const inTransaction = (db: Database): boolean => db.isTransaction;
+
 /**
  * Runs `fn` inside a transaction. Nested calls join the outer transaction
  * (SQLite has no real nesting), so repositories can compose freely.
@@ -65,7 +68,9 @@ export function transaction<T>(db: Database, fn: () => T): T {
     db.exec('COMMIT');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    // SQLite may have rolled back by itself (a full disk): a second ROLLBACK would
+    // fail and hide the real error.
+    if (inTransaction(db)) db.exec('ROLLBACK');
     throw error;
   }
 }

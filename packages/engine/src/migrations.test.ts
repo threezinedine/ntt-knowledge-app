@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { migrate } from './database.js';
+import { migrate, transaction, type Database } from './database.js';
 import { migrations } from './migrations.js';
 
 /** A database exactly as a v1 build left it. */
@@ -183,5 +183,30 @@ describe('migration 14: no sign-in', () => {
     expect(tables).not.toContain('hub_devices');
     expect(tables).toContain('hub_versions');
     db.close();
+  });
+});
+
+describe('transaction', () => {
+  it('passes the real error on when SQLite already rolled back', () => {
+    const calls: string[] = [];
+    let open = false;
+    const db = {
+      get isTransaction() {
+        return open;
+      },
+      exec(sql: string) {
+        calls.push(sql);
+        if (sql.startsWith('BEGIN')) open = true;
+        else if (!open) throw new Error('cannot rollback - no transaction is active');
+        else open = false;
+      },
+    } as unknown as Database;
+    expect(() =>
+      transaction(db, () => {
+        open = false; // what a full disk does
+        throw new Error('database or disk is full');
+      }),
+    ).toThrow('database or disk is full');
+    expect(calls).toEqual(['BEGIN IMMEDIATE']);
   });
 });

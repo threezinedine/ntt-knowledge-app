@@ -10,7 +10,7 @@ import {
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from 'd3-force';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { KmFlowEdge, KmFlowNode } from './flowMapping';
 import type { GraphSettings } from './graphSettings';
 
@@ -43,13 +43,34 @@ export interface ForceLayout {
   hold: (dragged: readonly { id: string; position: { x: number; y: number } }[]) => void;
   /** The drag ended: the held dots join the forces again. */
   release: () => void;
+  /** The dots are still finding their places. */
+  moving: () => boolean;
+}
+
+/** d3's own pace: one step per frame of a 60 Hz screen. */
+const STEP_MS = 1000 / 60;
+/** Steps one drawn frame may make up for (dots would jump, or a slow machine never catch up). */
+const MAX_STEPS = 8;
+
+/**
+ * Dots in one exact row (where unplaced ones start) would stay in it for good:
+ * every force between them points along the row. A little off, they spread out.
+ */
+export function offRow(at: { x: number; y: number }, index: number): { x: number; y: number } {
+  const angle = index * 2.4; // the golden angle: no two neighbours alike
+  return { x: at.x + Math.cos(angle), y: at.y + Math.sin(angle) };
+}
+
+/** Steps the simulation is behind after `elapsedMs` since the last one (which made one itself). */
+export function missedSteps(elapsedMs: number): number {
+  return Math.min(MAX_STEPS, Math.max(1, Math.round(elapsedMs / STEP_MS))) - 1;
 }
 
 /**
  * Runs the simulation while `enabled`. It reads the canvas's dots and links
  * (ids, sizes, where they are), and writes positions back through
- * `setNodes`, once per animation frame. `onSettled` fires the first time it
- * comes to rest (to fit the view).
+ * `setNodes`, once per animation frame. `onSettled` fires whenever it comes to
+ * rest (to fit the view; `first`: for the first time).
  */
 export function useForceLayout(options: {
   enabled: boolean;
@@ -57,7 +78,7 @@ export function useForceLayout(options: {
   edges: readonly KmFlowEdge[];
   settings: ForceSettings;
   setNodes: (update: (prev: KmFlowNode[]) => KmFlowNode[]) => void;
-  onSettled?: () => void;
+  onSettled?: (first: boolean) => void;
 }): ForceLayout {
   const { enabled, nodes, edges, settings, setNodes } = options;
   const sim = useRef<Simulation<SimNode, SimLink> | null>(null);
@@ -73,10 +94,17 @@ export function useForceLayout(options: {
   useEffect(() => {
     if (!enabled) return;
     let frame = 0;
+    let lastTick = 0;
     const simulation = forceSimulation<SimNode, SimLink>([])
       .alphaDecay(0.03)
       .velocityDecay(0.35)
       .on('tick', () => {
+        // d3 takes one step per frame, and drawing a big graph makes frames slow:
+        // catch up, or settling takes as many times longer.
+        const now = performance.now();
+        const missed = missedSteps(now - lastTick);
+        lastTick = now;
+        if (missed > 0) simulation.tick(missed);
         if (frame !== 0) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -99,9 +127,10 @@ export function useForceLayout(options: {
       })
       .on('end', () => {
         // An empty canvas (data not there yet) isn't the first settle.
-        if (settled.current || simulation.nodes().length === 0) return;
+        if (simulation.nodes().length === 0) return;
+        const first = !settled.current;
         settled.current = true;
-        onSettled.current?.();
+        onSettled.current?.(first);
       });
     sim.current = simulation;
     return () => {
@@ -127,8 +156,9 @@ export function useForceLayout(options: {
         known.r = n.data.radius;
         next.set(n.id, known);
       } else {
-        // A new dot starts where the canvas has it.
-        next.set(n.id, { id: n.id, r: n.data.radius, x: n.position.x, y: n.position.y });
+        // A new dot starts where the canvas has it, give or take a hair.
+        const start = offRow(n.position, next.size);
+        next.set(n.id, { id: n.id, r: n.data.radius, ...start });
       }
     }
     byId.current = next;
@@ -161,7 +191,13 @@ export function useForceLayout(options: {
     simulation.alpha(Math.max(simulation.alpha(), 0.4)).restart();
   }, [centerForce, repelForce, linkForce, linkDistance]);
 
+  const moving = useCallback(() => {
+    const simulation = sim.current;
+    return simulation !== null && simulation.alpha() >= simulation.alphaMin();
+  }, []);
+
   return {
+    moving,
     hold: (dragged) => {
       const simulation = sim.current;
       if (!simulation) return;

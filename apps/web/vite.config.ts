@@ -9,6 +9,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false, // src/pwa.ts registers it (and not in the phone app)
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Knowledge Manager',
@@ -21,6 +22,9 @@ export default defineConfig({
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
       workbox: {
+        // A new version takes over at once; the open page then offers a reload.
+        skipWaiting: true,
+        clientsClaim: true,
         // Never let the service worker answer API calls from cache.
         navigateFallbackDenylist: [/^\/api\//],
         // The SQLite engine (.wasm) too: the app works offline, on this device's own copy.

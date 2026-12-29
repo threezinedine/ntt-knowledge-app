@@ -35,6 +35,7 @@ Setup and configuration: **[INSTALL.md](INSTALL.md)**.
 - [Settings](#settings)
 - [Sync between devices](#sync-between-devices)
 - [Phone](#phone)
+- [New versions of the app](#new-versions-of-the-app)
 - [Files and export](#files-and-export)
 - [Languages](#languages)
 - [How data is stored](#how-data-is-stored)
@@ -49,7 +50,8 @@ A note (node) has a **title**, **markdown content**, **tags**, **links** and opt
   lists, strikethrough).
 - **Autosave.** Changes save as you type, into this device's copy; the header shows
   _Saved_, _Unsaved_, _Saving…_ or _Save failed_.
-- **Properties**: a JSON object for anything structured you want to keep on a note.
+- **Properties**: a JSON object for anything structured you want to keep on a note. It
+  saves as you type too, once it is valid JSON.
 - **Vim mode** (optional, per device) for the title and the content. A small indicator
   shows whether the keyboard is typing Latin letters, which matters with Vietnamese
   input methods (Telex/VNI) that turn vim commands into letters.
@@ -370,10 +372,15 @@ from the hub, so EXP counts the same everywhere. Setting up the hub:
   connected to its current hub until you change the address.
 - **Reading in the app**: a tap on a dot opens the note; its links are big rows showing
   the direction and the relation, a _Linked: N_ button under the title jumps to them,
-  and _Back_ returns to where you were. Editing tools such as 5 Whys and Link check are
+  and _Back_ (the button, or the phone's own) returns to where you were. Editing tools such as 5 Whys and Link check are
   left out to keep it simple. You can import a graph settings file on the settings tab.
 
 See [INSTALL.md](INSTALL.md#android-app).
+
+## New versions of the app
+
+When the hub serves a newer build of the app, a page that is open says so and offers to
+reload. Nothing is reloaded by itself, so what you are writing stays.
 
 ## Files and export
 

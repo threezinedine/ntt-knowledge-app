@@ -21,6 +21,7 @@ import {
   replaceWithSnapshot,
   snapshotFingerprint,
   snapshotHash,
+  unreadableRow,
 } from '../repositories/snapshotRepository.js';
 import type { SyncLink } from '../repositories/syncRepository.js';
 import { HubClient, hubError, type FetchLike } from './hubClient.js';
@@ -125,7 +126,7 @@ export function createSyncService({
    * This device's data is exactly the hub's newest version: that is in sync,
    * whatever was last recorded (never synced, a push whose answer was lost,
    * another device pushed the same data). So GET /api/sync/status may write,
-   * even for a read-only session: only this device's own sync_state, never
+   * even on a read-only device: only this device's own sync_state, never
    * the graph.
    */
   const adoptIfSame = (link: SyncLink, hub: HubVersion | null, hash: string): SyncLink => {
@@ -159,12 +160,27 @@ export function createSyncService({
     } catch (error) {
       // Hub trouble is a state to show, never a failed status (the title bar needs one).
       if (!(error instanceof AppError)) throw error;
+      const now = repos.sync.get();
+      if (!now) return { connected: false, suggestedName };
       const { hash, empty } = localHash();
-      return statusOf(link, isChanged(link, hash, empty), null, error.reason ?? 'HUB_ERROR');
+      return statusOf(now, isChanged(now, hash, empty), null, error.reason ?? 'HUB_ERROR');
     }
-    // Read after the await: what this device has now, not before the hub answered.
+    // Read after the await: what this device has now, not before the hub answered
+    // (a push or a new address may have come in between).
+    const now = repos.sync.get();
+    if (!now) return { connected: false, suggestedName };
+    if (now.hubUrl !== link.hubUrl) return status();
+    // Synced meanwhile, and this answer is from before that.
+    const { synced } = now;
+    if (
+      synced !== null &&
+      synced.version !== link.synced?.version &&
+      (head === null || head.version < synced.version)
+    ) {
+      head = synced;
+    }
     const { hash, empty } = localHash();
-    const current = adoptIfSame(link, head, hash);
+    const current = adoptIfSame(now, head, hash);
     return statusOf(current, isChanged(current, hash, empty), head, null);
   }
 
@@ -213,6 +229,9 @@ export function createSyncService({
   async function push(force: boolean): Promise<SyncStatus> {
     if (pullOnly) throw new ForbiddenError('READ_ONLY', 'This device can only pull');
     const link = requireLink();
+    // A push publishes the titles as they are: links to a note renamed but not
+    // left yet follow now, or every other device would get them dead.
+    repos.wikilinks.syncPending();
     const { snapshot, hash } = local(link);
     const version = await client(link).push({
       baseVersion: link.synced?.version ?? null,
@@ -318,6 +337,8 @@ export function createSyncService({
     if (snapshotHash(canonicalSnapshotJson(snapshot)) !== hash) {
       throw new AppError(502, 'BAD_GATEWAY', 'The hub sent data that does not match its hash');
     }
+    const bad = unreadableRow(snapshot);
+    if (bad !== null) throw new AppError(502, 'BAD_GATEWAY', `The hub's data is damaged: ${bad}`);
     return snapshot;
   };
 

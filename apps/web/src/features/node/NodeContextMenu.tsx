@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import type { SyncStatus } from '@km/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../../api/client';
@@ -8,7 +9,7 @@ import { openQuickPick } from '../../commands/quickInputStore';
 import { ContextMenu, type MenuItem } from '../../components/ContextMenu';
 import { showToast } from '../../components/toast';
 import { useI18n } from '../../i18n/context';
-import { useReadOnly } from '../readOnly';
+import { isNativeApp, useReadOnly } from '../readOnly';
 import { useTagIndex } from '../tags/useTagIndex';
 import { useUndoToast } from '../undo/useUndo';
 import { NEW_NODE_STATE } from './navState';
@@ -127,9 +128,18 @@ export function useNodeContextMenu({
     );
   };
 
+  /** Where a link to a note opens: this site, or for the phone app (its own address opens nowhere else) the hub's. */
+  const linkBase = (): string | null => {
+    if (!isNativeApp()) return window.location.origin;
+    const status = qc.getQueryData<SyncStatus>(keys.sync);
+    return status?.connected === true ? status.hubUrl : null;
+  };
   // Read-only (phone app): only the items that change nothing.
   const items = (node: MenuNode): MenuItem[] =>
-    allItems(node).filter((i) => !readOnly || READ_ONLY_ITEMS.has(i.id));
+    allItems(node).filter(
+      (i) =>
+        (!readOnly || READ_ONLY_ITEMS.has(i.id)) && (i.id !== 'copy-link' || linkBase() !== null),
+    );
   /** Switches between the note's two names; only for a note that has two. */
   const nameItems = (id: string): MenuItem[] => {
     const names = graphNodes?.find((n) => n.id === id);
@@ -208,7 +218,7 @@ export function useNodeContextMenu({
       id: 'copy-link',
       label: t('nodeMenu.copyLink'),
       onSelect: () => {
-        copy(`${window.location.origin}/nodes/${node.id}`, t('nodeMenu.copiedLink'));
+        copy(`${linkBase() ?? ''}/nodes/${node.id}`, t('nodeMenu.copiedLink'));
       },
     },
     {

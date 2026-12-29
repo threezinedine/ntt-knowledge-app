@@ -1,7 +1,7 @@
-import { displayTitle } from '@km/core';
+import { displayTitle, NODE_LIST_LIMIT as LIST_LIMIT } from '@km/core';
 import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router';
-import { useCreateNode, useNodeList } from '../api/queries';
+import { useCreateNode, useGraph, useNodeList } from '../api/queries';
 import { runCommand, useCommandHandler } from '../commands/registry';
 import { showToast } from './toast';
 import { useCommandTooltip } from '../commands/useCommandTooltip';
@@ -32,7 +32,6 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
   );
 }
 
-/** Search, New, and the node list (with its context menu and commands). */
 /**
  * "New Node" (Alt+N, and the list's + New): always available, wherever the
  * node list is (on a phone it is a tab of its own). Mounted once, by App.
@@ -61,11 +60,14 @@ export function NewNodeCommand() {
   return null;
 }
 
+/** Search, New, and the node list (with its context menu and commands). */
 export function NodeListPane() {
   const [search, setSearch] = useState('');
   // A search reads every note: not once per letter of a word typed fast.
   const query = useDebounced(search.trim(), SEARCH_PAUSE_MS);
   const nodes = useNodeList(query);
+  const total = useGraph().data?.nodes.length ?? 0;
+  const shown = nodes.data?.length ?? 0;
   const { t, errorText } = useI18n();
   const newTip = useCommandTooltip('km.node.new');
   const nodeMenu = useNodeContextMenu();
@@ -139,6 +141,13 @@ export function NodeListPane() {
             )}
           </NavLink>
         ))}
+        {/* The list is cut short: say so, or the rest looks deleted. */}
+        {query === '' && !nodes.isPlaceholderData && shown >= LIST_LIMIT && total > shown && (
+          <p className="muted">{t('sidebar.more', { shown, total })}</p>
+        )}
+        {query !== '' && shown >= LIST_LIMIT && (
+          <p className="muted">{t('sidebar.moreMatches', { shown })}</p>
+        )}
       </nav>
       {nodeMenu.element}
     </>

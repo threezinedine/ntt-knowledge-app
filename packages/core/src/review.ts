@@ -46,6 +46,14 @@ export function nextReview(step: number, result: ReviewResult): { step: number; 
   return { step: Math.min(at + 1, last), days: REVIEW_STEPS_DAYS[at] ?? 1 };
 }
 
+/** The other way round: every wait (in days) an answer that left a card at `step` can have given. */
+export function reviewWaits(step: number): number[] {
+  const answers = REVIEW_STEPS_DAYS.flatMap((_, at) =>
+    REVIEW_RESULTS.map((result) => nextReview(at, result)),
+  );
+  return [...new Set(answers.filter((a) => a.step === step).map((a) => a.days))];
+}
+
 export interface ReviewNode extends NodeNames {
   id: string;
   exp: number;

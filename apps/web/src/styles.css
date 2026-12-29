@@ -197,8 +197,9 @@ h4 {
 
 .app {
   display: grid;
-  grid-template-columns: 48px 260px 1fr;
-  grid-template-rows: 35px 1fr;
+  /* The system bars' insets (0 but in the phone app, which draws edge to edge). */
+  grid-template-columns: calc(48px + var(--safe-left)) 260px 1fr;
+  grid-template-rows: calc(35px + var(--safe-top)) 1fr;
   grid-template-areas:
     'header header header'
     'activity sidebar main';
@@ -215,7 +216,7 @@ h4 {
   grid-template-columns: 1fr minmax(0, 480px) 1fr;
   align-items: center;
   gap: 12px;
-  padding: 0 8px 0 14px;
+  padding: var(--safe-top) calc(8px + var(--safe-right)) 0 calc(14px + var(--safe-left));
   /* Opaque, no blur: there is nothing behind it to see through. */
   border-bottom: 1px solid var(--hairline);
   background: var(--surface-1);
@@ -289,7 +290,7 @@ h4 {
   flex-direction: column;
   align-items: stretch;
   gap: 2px;
-  padding: 6px 0;
+  padding: 6px 0 calc(6px + var(--safe-bottom)) var(--safe-left);
   background: var(--surface-1);
   border-right: 1px solid var(--hairline);
   position: relative;
@@ -354,6 +355,7 @@ h4 {
 /* The sidebar reads as a sheet laid over the page. */
 .sidebar {
   grid-area: sidebar;
+  padding-bottom: var(--safe-bottom);
   border-right: 1px solid var(--hairline);
   background: var(--surface-0);
   box-shadow: var(--shadow-2);
@@ -441,6 +443,7 @@ h4 {
 
 .app-main {
   grid-area: main;
+  padding: 0 var(--safe-right) var(--safe-bottom) 0;
   min-height: 0;
   min-width: 0;
   overflow: auto;
@@ -605,6 +608,10 @@ h4 {
 }
 .mode-split .markdown-panes {
   grid-template-columns: 1fr 1fr;
+}
+/* A long line of code scrolls in its own box; it must not widen the pane. */
+.markdown-panes > * {
+  min-width: 0;
 }
 /* Source and preview are wells in the sheet. */
 .markdown-source {
@@ -1532,6 +1539,9 @@ kbd {
     grid-template-rows: calc(40px + var(--safe-top)) 1fr calc(64px + var(--safe-bottom));
     grid-template-areas: 'header' 'main' 'activity';
   }
+  .app-main {
+    padding-bottom: 0; /* the tab bar below keeps clear of the edge */
+  }
   .app-header {
     grid-template-columns: auto minmax(0, 1fr) auto;
     padding-top: var(--safe-top);
@@ -1630,7 +1640,7 @@ kbd {
 }
 
 .app.sidebar-hidden {
-  grid-template-columns: 48px 1fr;
+  grid-template-columns: calc(48px + var(--safe-left)) 1fr;
   grid-template-areas:
     'header header'
     'activity main';
@@ -3250,6 +3260,10 @@ kbd {
   max-width: min(420px, calc(100vw - 32px));
   padding: 12px 14px;
   border-radius: var(--r-lg);
+}
+/* All warnings share one spot: the offer to reload waits until the others are answered. */
+body:has(.sync-warning[role='alert']) .sync-warning[role='status'] {
+  display: none;
 }
 .sync-warning p {
   margin: 0 0 10px;

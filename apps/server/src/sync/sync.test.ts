@@ -300,6 +300,25 @@ describe('the hub', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('refuses JSON columns no device could read back', async () => {
+    const node = await createNode(a, 'One');
+    await a.request('POST', `/api/nodes/${node.id}/whys`, {
+      whys: [{ question: 'q', answer: 'a', children: [] }],
+    });
+    const good = readSnapshot(a.db);
+    for (const props of ['null', '[1]', '7', '{oops']) {
+      const nodes = good.tables.nodes.map((n) => ({ ...n, props }));
+      const snapshot = { ...good, tables: { ...good.tables, nodes } };
+      const res = await hub.request('POST', '/api/hub/versions', { baseVersion: null, snapshot });
+      expect(res.status, props).toBe(400);
+    }
+    const why_sessions = good.tables.why_sessions.map((w) => ({ ...w, whys: '{}' }));
+    const snapshot = { ...good, tables: { ...good.tables, why_sessions } };
+    expect(
+      (await hub.request('POST', '/api/hub/versions', { baseVersion: null, snapshot })).status,
+    ).toBe(400);
+  });
+
   it('refuses a snapshot that would not load', async () => {
     const snapshot = readSnapshot(a.db);
     snapshot.tables.node_layouts.push({ node_id: 'missing', pos_x: 1, pos_y: 2, updated_at: 1 });
@@ -934,5 +953,52 @@ describe('restoring a hub version', () => {
     expect(res.status).toBe(403);
     expect(res.body.error.reason).toBe('READ_ONLY');
     await phone.close();
+  });
+});
+
+describe('renames and pushes', () => {
+  it('a push carries a rename into the links of other notes first', async () => {
+    const redis = await createNode(a, 'Redis');
+    const other = await createNode(a, 'Other', 'See [[Redis]].');
+    await connect(a, 'PC A');
+    await push(a);
+    // Renamed, and pushed while its page is still open (links not settled yet).
+    await a.request('PATCH', `/api/nodes/${redis.id}`, { title: 'Redis server' });
+    const pushed = connected((await push(a)).body);
+    expect(pushed.localChanged).toBe(false);
+    await connect(b, 'PC B');
+    await pull(b);
+    const text = (await b.request<GraphNode>('GET', `/api/nodes/${other.id}`)).body.content;
+    expect(text).toBe('See [[Redis server]].');
+  });
+});
+
+describe('a status that overlaps other sync work', () => {
+  it('does not report the state from before a push', async () => {
+    let hold: Promise<void> | null = null;
+    const c = await createDevice({
+      fetch: async (url, init) => {
+        const res = await fetch(url, init);
+        if (url.endsWith('/head') && hold) await hold;
+        return res;
+      },
+    });
+    await connect(c, 'PC C');
+    await createNode(c, 'One');
+    await push(c); // v1
+    await createNode(c, 'Two');
+    let release = (): void => undefined;
+    hold = new Promise((resolve) => {
+      release = resolve;
+    });
+    const late = status(c); // the hub answers v1, but late
+    await push(c); // v2
+    release();
+    expect(connected(await late)).toMatchObject({
+      localChanged: false,
+      synced: { version: 2 },
+      hub: { version: 2 },
+    });
+    await c.close();
   });
 });

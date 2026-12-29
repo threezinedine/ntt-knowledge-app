@@ -1,4 +1,5 @@
 import {
+  reviewWaits,
   digStats,
   isWellDug,
   nextReview,
@@ -44,6 +45,17 @@ function seededRandom(seed: string): () => number {
 /** A link card's two nodes, in the order they're stored (smaller id first). */
 const pairOf = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a]);
 const pairKey = (a: string, b: string) => pairOf(a, b).join('|');
+
+/**
+ * Was the card answered on `day` (a midnight)? Undoing a note's delete also
+ * writes its cards, so the due date must be the one an answer that day gives at the card's step.
+ */
+function isAnsweredOn(card: CardRow, day: number): boolean {
+  return (
+    card.updated_at >= day &&
+    reviewWaits(card.step).some((days) => card.due_at === dayStart(day, days))
+  );
+}
 
 interface CardRow {
   id: string;
@@ -158,7 +170,7 @@ export function createReviewRepository(
       // Answered today (Done or Again): these use up the day's quota.
       const answeredToday = { dig: 0, link: 0 };
       for (const card of cards) {
-        if (card.updated_at >= day) answeredToday[card.kind]++;
+        if (isAnsweredOn(card, day)) answeredToday[card.kind]++;
         if (card.kind === 'dig') digCard.set(card.node_id, card);
         else if (card.other_node_id !== null) {
           linkCard.set(pairKey(card.node_id, card.other_node_id), card);
@@ -170,7 +182,7 @@ export function createReviewRepository(
       const deck = readDeck();
       const sameDay = deck.day === day;
       const answeredOn = (card: CardRow | undefined) =>
-        card !== undefined && card.updated_at >= day;
+        card !== undefined && isAnsweredOn(card, day);
       /**
        * Today's picks that are gone without an answer (see Deck): they keep
        * using the quota. One answered after all already counts as answered.

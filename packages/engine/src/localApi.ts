@@ -109,8 +109,11 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
   const levelConfig = (): LevelConfig => {
     const raw = repos.settings.get('levelConfig');
     if (raw === undefined) return DEFAULT_LEVEL_CONFIG;
-    const parsed = receivedLevelConfigSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : DEFAULT_LEVEL_CONFIG;
+    try {
+      return receivedLevelConfigSchema.parse(JSON.parse(raw));
+    } catch {
+      return DEFAULT_LEVEL_CONFIG;
+    }
   };
 
   // Nodes

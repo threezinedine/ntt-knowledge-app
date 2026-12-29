@@ -9,6 +9,8 @@ import { keys } from './api/queries';
 import { noteEdit } from './features/sync/syncStore';
 import { App } from './App';
 import { LocalGate } from './features/local/LocalGate';
+import { startBackButton } from './features/phone/backButton';
+import { startServiceWorker } from './pwa';
 import { I18nProvider } from './i18n/I18nProvider';
 import '@xyflow/react/dist/style.css';
 import './styles/tokens.css';
@@ -44,6 +46,9 @@ const queryClient: QueryClient = new QueryClient({
     mutations: { networkMode: 'always' },
   },
 });
+
+startServiceWorker();
+startBackButton();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root element missing');

@@ -54,7 +54,6 @@ export const levelConfigSchema = z.strictObject({
  * are left out, so they don't cost it the rest. The hub's own file stays strict.
  */
 export const receivedLevelConfigSchema = levelConfigSchema.strip();
-export type LevelConfigInput = z.input<typeof levelConfigSchema>;
 export type LevelConfig = z.output<typeof levelConfigSchema>;
 
 export const DEFAULT_LEVEL_CONFIG: LevelConfig = levelConfigSchema.parse({});
@@ -122,7 +121,7 @@ export interface ExpTag {
   parentId: string | null;
 }
 export interface ExpNode {
-  /** `countWords(content)`, cached by the server. */
+  /** `countWords(content)`, cached in the database. */
   words: number;
   tagIds: readonly string[];
   /** Depth of every answered why in the node's sessions (`answeredWhyDepths`). */

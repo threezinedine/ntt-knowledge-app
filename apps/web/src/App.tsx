@@ -24,6 +24,7 @@ import {
 } from './components/icons';
 import { Toast } from './components/toast';
 import { LocalFileCommands } from './features/local/LocalFileCommands';
+import { UpdateNotice } from './features/local/UpdateNotice';
 import { LevelUpCelebration } from './features/exp/LevelUpCelebration';
 import { GraphPage } from './features/graph/GraphPage';
 import { GraphSettingsPage } from './features/graph/GraphSettingsPanel';
@@ -276,6 +277,7 @@ export function App() {
       <TooltipLayer />
       <Toast />
       <LocalFileCommands />
+      <UpdateNotice />
       <SettingsCommands />
       <SyncHost />
       <LevelUpCelebration />

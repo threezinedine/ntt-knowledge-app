@@ -25,6 +25,7 @@ export async function createTestApp(
     hub?: AppOptions['hub'];
     allowedHosts?: AppOptions['allowedHosts'];
     publicUrl?: string;
+    staticDir?: string;
   } = {},
 ): Promise<TestApp> {
   const db = openDatabase(IN_MEMORY);

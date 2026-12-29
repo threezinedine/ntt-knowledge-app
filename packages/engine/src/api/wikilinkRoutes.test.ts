@@ -109,6 +109,17 @@ describe('POST /api/nodes/:id/wikilinks', () => {
     });
   });
 
+  it("a title [[...]] can't hold keeps the old one remembered for the next rename", async () => {
+    const redis = await node('Redis');
+    const a = await node('A', 'See [[Redis]].');
+    await rename(redis.id, 'Redis [cache]');
+    await sync(redis.id);
+    expect(await content(a.id)).toBe('See [[Redis]].');
+    await rename(redis.id, 'Redis cache');
+    await sync(redis.id);
+    expect(await content(a.id)).toBe('See [[Redis cache]].');
+  });
+
   it('skips a rewrite that would make the content too long', async () => {
     const long = 'Kafka '.repeat(NODE_CONTENT_MAX / 6 - 1);
     const b = await node('B', long);

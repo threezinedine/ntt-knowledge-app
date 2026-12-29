@@ -29,8 +29,8 @@ export function usePromptLanguage(
 
 /**
  * The async Clipboard API only exists in a secure context (HTTPS or
- * localhost). The phone app, or a browser on another PC, loads the web app
- * over plain http on the LAN, where `navigator.clipboard` is undefined.
+ * localhost), and an old WebView may lack it: then copying falls back to
+ * `document.execCommand`.
  */
 export function clipboardApiAvailable(): boolean {
   return window.isSecureContext && typeof navigator.clipboard !== 'undefined';

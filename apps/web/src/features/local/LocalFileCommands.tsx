@@ -39,9 +39,14 @@ export function LocalFileCommands() {
   useCommandHandler(
     'km.local.saveToFile',
     () => {
-      void chooseDiskFile().then((name) => {
-        if (name !== null) showToast(t('local.savingTo', { name }));
-      });
+      void chooseDiskFile().then(
+        (name) => {
+          if (name !== null) showToast(t('local.savingTo', { name }));
+        },
+        () => {
+          showToast(t('local.pickFailed'));
+        },
+      );
     },
     can,
   );
@@ -51,9 +56,9 @@ export function LocalFileCommands() {
   const openFile = () => {
     void (async () => {
       await flushAllAutosaves();
-      const bytes = await pickDatabaseFile();
-      if (!bytes) return;
       try {
+        const bytes = await pickDatabaseFile();
+        if (!bytes) return;
         await importDatabase(bytes);
       } catch {
         showToast(t('local.openFailed'));

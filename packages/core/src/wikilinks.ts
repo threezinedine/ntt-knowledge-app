@@ -108,25 +108,55 @@ export function wikilinkText(link: Pick<Wikilink, 'target' | 'label'>, node: Nod
  */
 const PROTECTED: readonly RegExp[] = [
   // Fenced code: ``` or ~~~ up to the same fence (or the end).
-  /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gm,
+  /^[ \t]*(`{3,}(?!`)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gm,
   /^(?: {4}|\t).*$/gm, // indented code (and anything indented that far)
-  /(`+)[^`\n][\s\S]*?\1/g, // inline code
+  /(?<!`)(`+)(?![`\n])[\s\S]*?(?<!`)\1(?!`)/g, // inline code: up to a run of as many backticks
   WIKILINK,
   /^ {0,3}\[[^\]\n]+\]:.*$/gm, // [ref]: url definitions
-  /!?\[[^\]\n]*\](?:\([^)\n]*\)|\[[^\]\n]*\])?/g, // [text](url), [text][ref], [ref], ![alt](src)
   /<!--[\s\S]*?(?:-->|$(?![\s\S]))/g, // HTML comments
-  /<\/?[a-z][^>\n]*>/gi, // HTML tags and <https://...> autolinks
-  /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>]+/gi, // bare URLs (parentheses included)
+  // The next and the e-mail one start only where a run of their characters does:
+  // from every character of a long one (a hex dump) the time would be quadratic.
+  /(?<![a-z0-9+.-])[a-z0-9+.-]+:\/\/[^\s<>]+/gi, // bare URLs (parentheses included)
   /\bwww\.[^\s<>]+/gi, // www. autolinks
-  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, // e-mail addresses
+  /(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, // e-mail addresses
 ];
+
+/** The same, for patterns with brackets: matched on `closable` text. */
+const PROTECTED_BRACKETS: readonly RegExp[] = [
+  /!?\[[^\]\n]*\](?:\([^)\n]*\)|\[[^\]\n]*\])?/g, // [text](url), [text][ref], [ref], ![alt](src)
+  /<\/?[a-z][^>\n]*>/gi, // HTML tags and <https://...> autolinks
+];
+
+/**
+ * `text` without the opening brackets nothing on their line closes (same
+ * length). They match nothing, but each would be searched to the line's end:
+ * a long run of them takes quadratic time.
+ */
+function closable(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      let out = line;
+      for (const [open, close] of ['[]', '()', '<>'] as unknown as [string, string][]) {
+        const at = out.lastIndexOf(close) + 1;
+        const tail = out.slice(at);
+        if (tail.includes(open)) out = out.slice(0, at) + tail.replaceAll(open, ' ');
+      }
+      return out;
+    })
+    .join('\n');
+}
 
 /** `text` with every protected character replaced by NUL: same length, nothing to match there. */
 function maskProtected(text: string): string {
   const chars = text.split('');
-  for (const re of PROTECTED) {
-    for (const m of text.matchAll(re)) chars.fill('\0', m.index, m.index + m[0].length);
-  }
+  const mask = (source: string, patterns: readonly RegExp[]) => {
+    for (const re of patterns) {
+      for (const m of source.matchAll(re)) chars.fill('\0', m.index, m.index + m[0].length);
+    }
+  };
+  mask(text, PROTECTED);
+  mask(closable(text), PROTECTED_BRACKETS);
   return chars.join('');
 }
 

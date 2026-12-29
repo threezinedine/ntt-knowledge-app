@@ -52,6 +52,11 @@ export function SyncDialog({
         e.preventDefault();
         if (!busy) closeSyncDialog();
       }}
+      // Pressed again and again, Escape closes it whatever onCancel says.
+      onClose={() => {
+        if (busy) ref.current?.showModal();
+        else closeSyncDialog();
+      }}
     >
       <h2 id="sync-dialog-title">{t('sync.title')}</h2>
       {status.data === undefined ? (

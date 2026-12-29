@@ -186,18 +186,20 @@ describe('PATCH /api/nodes/positions', () => {
     });
   });
 
-  it('is all or nothing: one missing node moves none', async () => {
+  it('skips a node deleted meanwhile and moves the others', async () => {
     const a = await createNode('A', { position: { x: 0, y: 0 } });
-    const res = await t.request<ApiErrorBody>('PATCH', '/api/nodes/positions', {
+    const gone = await createNode('Gone', { position: { x: 0, y: 0 } });
+    await t.request('DELETE', `/api/nodes/${gone.id}`);
+    const res = await t.request('PATCH', '/api/nodes/positions', {
       items: [
+        { id: gone.id, position: { x: 1, y: 1 } },
         { id: a.id, position: { x: 9, y: 9 } },
-        { id: '01900000-0000-7000-8000-000000000000', position: { x: 1, y: 1 } },
       ],
     });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(204);
     expect((await t.request<GraphNode>('GET', `/api/nodes/${a.id}`)).body.position).toEqual({
-      x: 0,
-      y: 0,
+      x: 9,
+      y: 9,
     });
   });
 
