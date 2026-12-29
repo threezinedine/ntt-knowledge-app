@@ -40,7 +40,12 @@ export function revealNodeId(state: unknown): string | null {
  */
 const READ_ONLY_ITEMS = new Set(['open', 'reveal', 'copy-title', 'copy-link']);
 
-export function useNodeContextMenu(): {
+export function useNodeContextMenu({
+  onFindPath,
+}: {
+  /** The graph: shows the shortest path to another note (asked for when not given). */
+  onFindPath?: (from: MenuNode, to?: MenuNode) => void;
+} = {}): {
   /** `group`: the selected nodes it is one of; with several, the menu is for all of them. */
   open: (node: MenuNode, x: number, y: number, group?: readonly MenuNode[]) => void;
   /** Asks, then deletes them (the graph's Delete key). */
@@ -179,6 +184,18 @@ export function useNodeContextMenu(): {
           replace: location.pathname === '/', // no duplicate history entry
         }),
     },
+    ...(onFindPath
+      ? [
+          {
+            id: 'find-path',
+            label: t('nodeMenu.findPath'),
+            disabled: (graphNodes?.length ?? 0) < 2,
+            onSelect: () => {
+              onFindPath(node);
+            },
+          },
+        ]
+      : []),
     {
       id: 'copy-title',
       label: t('nodeMenu.copyTitle'),
@@ -205,11 +222,29 @@ export function useNodeContextMenu(): {
     },
   ];
 
-  const groupItems = (group: readonly MenuNode[]): MenuItem[] => [
+  /** Two dots: from the one that was right-clicked to the other. */
+  const pathItems = (from: MenuNode, group: readonly MenuNode[]): MenuItem[] => {
+    const to = group.find((n) => n.id !== from.id);
+    return onFindPath && to && group.length === 2
+      ? [
+          {
+            id: 'find-path',
+            label: t('nodeMenu.showPath'),
+            keys: bindings.get('km.graph.findPath')?.[0],
+            onSelect: () => {
+              onFindPath(from, to);
+            },
+          },
+        ]
+      : [];
+  };
+  const groupItems = (node: MenuNode, group: readonly MenuNode[]): MenuItem[] => [
+    ...pathItems(node, group),
     {
       id: 'delete',
       label: t('nodeMenu.deleteMany', { count: group.length }),
       danger: true,
+      separatorBefore: group.length === 2 && onFindPath !== undefined,
       onSelect: () => {
         askDelete(group);
       },
@@ -228,7 +263,7 @@ export function useNodeContextMenu(): {
           }
           x={menu.x}
           y={menu.y}
-          items={forGroup ? groupItems(menu.group) : items(menu.node)}
+          items={forGroup ? groupItems(menu.node, menu.group) : items(menu.node)}
           onClose={close}
         />
       )}

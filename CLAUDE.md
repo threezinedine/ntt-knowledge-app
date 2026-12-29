@@ -95,6 +95,9 @@ table: past levels use creation times with today's text, tags and level table. N
 on narrow screens it is linked from the Fields tab (the bottom bar is full).
 Phone app, server not reached: `UnreachableCard` on the Server tab suggests Tailscale (opens it, retries
 on coming back); no network is said as such.
+Path between two notes (`@km/core` path.ts, `PathPanel`, `Alt+P`, the main graph's dot menu; the user
+asked for it): fewest real links, either way along them, no wikilinks; lit through
+`GraphHighlight.path`, which wins over hover. Not in the phone app.
 Undo of deletes (`features/undo/`, `POST /restore`): notes, links, tags, and a link's moved end; whatever went with a
 note shares its tombstone time and comes back by it. Every delete of these goes through
 `useUndoToast`. On the canvas, Delete with dots selected **asks about the dots**; it must

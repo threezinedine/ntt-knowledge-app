@@ -293,7 +293,10 @@ test.describe('editing on the graph', () => {
     await dot(page, b.id).click({ modifiers: ['ControlOrMeta'] });
     await dot(page, a.id).click({ button: 'right' });
     const many = page.getByRole('menu', { name: 'Actions for 2 nodes' });
-    await expect(many.getByRole('menuitem')).toHaveText(['Delete 2 Nodes…']);
+    await expect(many.getByRole('menuitem')).toHaveText([
+      /^Show Path Between Them/,
+      'Delete 2 Nodes…',
+    ]);
     await page.keyboard.press('Escape');
 
     // The same two in a box (Shift+drag); its frame covers the dots.

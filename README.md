@@ -136,10 +136,15 @@ The home screen shows all notes as dots on a 2D canvas.
   settings for flat dots. It starts off on touch screens, and on graphs of more than
   300 notes the dots are always drawn flat.
 - **Hover a dot** to highlight it, its links and its neighbours, and to dim the rest.
+- **Find the path between two notes**: right-click a dot and choose _Find Path To…_, or
+  select two dots and press `Alt+P` (with one selected it starts there, with none it asks
+  for both). The fewest
+  links joining them light up, the rest dims, and a box lists every note and link on the
+  way; `↑` marks a link followed against its arrow. Wikilinks don't count. `Escape` closes it.
 - **Names hide when zoomed out** to keep the picture readable.
 - Double-click a dot to open the note, or press `Enter` on a dot (`Tab` moves through
   them) or with one dot selected. On the phone app a single tap opens it. Right-click a
-  dot for _Open, Rename, Tags, Reveal in Graph, Copy Title, Copy Link, Delete_.
+  dot for _Open, Rename, Tags, Reveal in Graph, Find Path To, Copy Title, Copy Link, Delete_.
   Right-click a link for _Rename, Open either end, Delete_; a dashed wikilink for _Open
   either end, Create a Link_; the empty canvas for _New Node Here, Fit Graph to Screen,
   Graph Settings_. The local graph on a note's page has the dot and link menus too.
@@ -279,6 +284,7 @@ or reset any binding, including two-step chords such as `Ctrl+K V`. Conflicts ar
 | Save now (also stops the browser's _Save page_) | `Ctrl+S`                                               |
 | Graph / Tags / Review / Statistics              | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`                  |
 | Fit graph, zoom in, zoom out                    | `Shift+1`, `=`, `-`                                    |
+| Find the path between two notes                 | `Alt+P`                                                |
 | Toggle sidebar                                  | `Ctrl+B`                                               |
 
 On macOS, `Ctrl` is `Cmd`, and the `Alt+` shortcuts are `Ctrl+Alt+` (or `Ctrl+` for the

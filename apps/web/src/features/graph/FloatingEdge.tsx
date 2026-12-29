@@ -83,7 +83,8 @@ export function FloatingEdge({
 }: EdgeProps<KmFlowEdge>) {
   const sourceNode = useInternalNode<KmFlowNode>(source);
   const targetNode = useInternalNode<KmFlowNode>(target);
-  const highlight = edgeHighlight(useGraphHighlight(), source, target);
+  const graphHighlight = useGraphHighlight();
+  const highlight = edgeHighlight(graphHighlight, id, source, target);
   const rename = useContext(EdgeRenameContext);
   const { showArrows, showLinkLabels, linkLabelOpacity } = useGraphSettings();
   const { drag, start, startNearest, enabled } = useEndDrag(id, { source, target });
@@ -124,7 +125,7 @@ export function FloatingEdge({
         (['source', 'target'] as const).map((end) => (
           <circle
             key={end}
-            className={`km-edge-grip${drag?.end === end ? ' is-dragging' : ''}${state === 'active' ? ' is-shown' : ''}`}
+            className={`km-edge-grip${drag?.end === end ? ' is-dragging' : ''}${state === 'active' && !graphHighlight.path ? ' is-shown' : ''}`}
             data-end={end}
             cx={grips[end][0]}
             cy={grips[end][1]}

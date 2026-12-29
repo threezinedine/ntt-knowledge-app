@@ -14,3 +14,4 @@ export * from './names.js';
 export * from './wikilinks.js';
 export * from './search.js';
 export * from './stats.js';
+export * from './path.js';

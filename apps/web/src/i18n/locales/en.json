@@ -618,5 +618,17 @@
   "server.unreachable.open": "Open Tailscale",
   "server.unreachable.cantOpen": "Couldn’t open Tailscale. Open it from the home screen.",
   "server.unreachable.retry": "Try again",
-  "server.unreachable.trying": "Trying…"
+  "server.unreachable.trying": "Trying…",
+  "cmd.findPath": "Find Path Between Two Notes",
+  "nodeMenu.findPath": "Find Path To…",
+  "nodeMenu.showPath": "Show Path Between Them",
+  "path.title": "Path between two notes",
+  "path.close": "Close path",
+  "path.pickFrom": "Path from which note?",
+  "path.pickTo": "Path from “{title}” to which note?",
+  "path.found": "“{from}” to “{to}”: {count} links",
+  "path.direct": "“{from}” and “{to}” are linked directly",
+  "path.none": "No chain of links joins “{from}” and “{to}”",
+  "path.forward": "(links to)",
+  "path.backward": "(linked from)"
 }

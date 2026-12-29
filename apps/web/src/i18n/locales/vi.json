@@ -618,5 +618,17 @@
   "server.unreachable.open": "Mở Tailscale",
   "server.unreachable.cantOpen": "Không mở được Tailscale. Mở nó từ màn hình chính nhé.",
   "server.unreachable.retry": "Thử lại",
-  "server.unreachable.trying": "Đang thử…"
+  "server.unreachable.trying": "Đang thử…",
+  "cmd.findPath": "Tìm đường nối giữa hai ghi chú",
+  "nodeMenu.findPath": "Tìm đường tới…",
+  "nodeMenu.showPath": "Hiện đường nối giữa hai nút",
+  "path.title": "Đường nối giữa hai ghi chú",
+  "path.close": "Đóng đường nối",
+  "path.pickFrom": "Tìm đường từ ghi chú nào?",
+  "path.pickTo": "Từ “{title}” tới ghi chú nào?",
+  "path.found": "“{from}” tới “{to}”: qua {count} liên kết",
+  "path.direct": "“{from}” và “{to}” nối thẳng với nhau",
+  "path.none": "Không có chuỗi liên kết nào nối “{from}” với “{to}”",
+  "path.forward": "(nối tới)",
+  "path.backward": "(được nối từ)"
 }

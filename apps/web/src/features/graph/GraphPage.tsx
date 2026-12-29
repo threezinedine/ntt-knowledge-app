@@ -1,4 +1,4 @@
-import { nodeTitleSchema } from '@km/core';
+import { displayTitle, fullName, nodeTitleSchema, shortestPath } from '@km/core';
 import {
   Background,
   BackgroundVariant,
@@ -44,6 +44,7 @@ import {
   useUpdateEdge,
 } from '../../api/queries';
 import { runCommand, useCommandHandler } from '../../commands/registry';
+import { openQuickPick } from '../../commands/quickInputStore';
 import { useBindings } from '../../commands/keybindingStore';
 import { readJson, writeJson } from '../../commands/storage';
 import { useCommandTooltip } from '../../commands/useCommandTooltip';
@@ -82,6 +83,8 @@ import {
   type GraphHighlight,
 } from './highlight';
 import { graph3dFailure, type Graph3DFailure } from './graph3dData';
+import { pathPadding } from './pathPadding';
+import { PathPanel } from './PathPanel';
 import { RelationDialog } from './RelationDialog';
 import { useReadOnly } from '../readOnly';
 import { EmptyState } from '../sync/EmptyState';
@@ -234,6 +237,13 @@ const fitViewOptions: FitViewOptions<KmFlowNode> = {
 };
 const edgeTypes: EdgeTypes = { floating: FloatingEdge, wikilink: WikilinkEdge };
 
+/** The path being shown: kept while a note is open, so coming back still shows it. */
+interface PathEnds {
+  from: string;
+  to: string;
+}
+let lastPath: PathEnds | null = null;
+
 function GraphCanvas() {
   const graph = useGraph();
   const [nodes, setNodes, onNodesChange] = useNodesState<KmFlowNode>([]);
@@ -256,9 +266,13 @@ function GraphCanvas() {
   const userMoved = useRef(savedViewport !== null);
   /** A node the view should stay on while the dots are still settling (a reveal). */
   const followId = useRef<string | null>(null);
+  /** Likewise the dots of a path just asked for: fitted again once they have settled. */
+  const followPath = useRef<readonly string[] | null>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   const takeView = () => {
     userMoved.current = true;
     followId.current = null;
+    followPath.current = null;
   };
   const fitAll = () => {
     takeView();
@@ -278,7 +292,80 @@ function GraphCanvas() {
   const zoomInTip = useCommandTooltip('km.graph.zoomIn', { always: true });
   const zoomOutTip = useCommandTooltip('km.graph.zoomOut', { always: true });
   const fitTip = useCommandTooltip('km.graph.fitView', { always: true });
-  const nodeMenu = useNodeContextMenu();
+  // The shortest path between two notes, lit until it is closed. Worked out again when
+  // the graph changes; gone while either end is (and back with an undo).
+  const [pathEnds, setPathEndsState] = useState(lastPath);
+  const setPathEnds = (ends: PathEnds | null) => {
+    lastPath = ends;
+    setPathEndsState(ends);
+  };
+  const names = useMemo(
+    () => new Map(graph.data?.nodes.map((n) => [n.id, displayTitle(n)])),
+    [graph.data],
+  );
+  const shownPath = useMemo(() => {
+    const ids = new Set(graph.data?.nodes.map((n) => n.id));
+    if (!graph.data || !pathEnds || !ids.has(pathEnds.from) || !ids.has(pathEnds.to)) return null;
+    return { ...pathEnds, steps: shortestPath(graph.data.edges, pathEnds.from, pathEnds.to) };
+  }, [graph.data, pathEnds]);
+  const fitPath = (ids: readonly string[]) => {
+    const canvas = canvasRef.current;
+    const settingsPanel = canvas?.parentElement?.querySelector<HTMLElement>('.graph-settings');
+    void flow
+      .fitView({
+        maxZoom: 1.5,
+        padding: pathPadding(
+          canvas?.clientWidth ?? 0,
+          canvas?.clientHeight ?? 0,
+          settingsPanel?.offsetWidth ?? 0,
+        ),
+        nodes: ids.map((id) => ({ id })),
+        duration: 300,
+      })
+      .then(() => {
+        writeViewport(flow.getViewport()); // chosen, like a view moved by hand
+      });
+  };
+  // Focus goes to the path when it is asked for, not when it is shown again on coming back.
+  const [pathAsked, setPathAsked] = useState(false);
+  const showPath = (from: string, to: string) => {
+    setPathEnds({ from, to });
+    setPathAsked(true);
+    const steps = shortestPath(graph.data?.edges ?? [], from, to);
+    if (steps === null) return;
+    takeView();
+    const ids = [from, ...steps.map((s) => s.nodeId)];
+    fitPath(ids);
+    followPath.current = ids;
+  };
+  const pickNote = (placeholder: string, except: string | null, then: (id: string) => void) => {
+    openQuickPick({
+      placeholder,
+      items: (graph.data?.nodes ?? [])
+        .filter((n) => n.id !== except)
+        .map((n) => ({
+          id: n.id,
+          label: fullName(n), // both names can be typed
+          run: () => {
+            then(n.id);
+          },
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    });
+  };
+  const pathFrom = (from: string) => {
+    const node = graph.data?.nodes.find((n) => n.id === from);
+    if (!node) return;
+    pickNote(t('path.pickTo', { title: displayTitle(node) }), from, (to) => {
+      showPath(from, to);
+    });
+  };
+  const nodeMenu = useNodeContextMenu({
+    onFindPath: (from, to) => {
+      if (to) showPath(from.id, to.id);
+      else pathFrom(from.id);
+    },
+  });
   const edgeMenu = useEdgeContextMenu({
     onRename: (edge) => {
       setRenamingId(edge.id);
@@ -299,6 +386,17 @@ function GraphCanvas() {
   });
   // Read-only (phone app): look and navigate; no drag, connect, rename, delete.
   const readOnly = useReadOnly();
+  // With two dots selected: between them. With one: from it. Otherwise asks for both.
+  useCommandHandler(
+    'km.graph.findPath',
+    () => {
+      const [from, to, ...rest] = nodes.filter((n) => n.selected);
+      if (from && to && rest.length === 0) showPath(from.id, to.id);
+      else if (from && !to) pathFrom(from.id);
+      else pickNote(t('path.pickFrom'), null, pathFrom);
+    },
+    !readOnly && nodes.length > 1,
+  );
   const settings = useGraphSettings();
   const { unlinkedRadius, linkedMinRadius, maxRadius, hubs } = settings;
   const sizes = useMemo(
@@ -446,7 +544,11 @@ function GraphCanvas() {
     onSettled: () => {
       const follow = followId.current;
       followId.current = null;
-      if (follow !== null) {
+      const path = followPath.current;
+      followPath.current = null;
+      if (path !== null) {
+        fitPath(path);
+      } else if (follow !== null) {
         void flow.fitView({ nodes: [{ id: follow }], maxZoom: 1.5, duration: 300 });
       } else if (!userMoved.current) {
         void flow.fitView({ ...fitViewOptions, duration: 300 });
@@ -525,13 +627,22 @@ function GraphCanvas() {
   };
 
   const adjacency = useMemo(() => buildAdjacency(edges), [edges]);
-  const highlight = useMemo<GraphHighlight>(
-    () =>
+  const highlight = useMemo<GraphHighlight>(() => {
+    const hover =
       hoveredId === null
         ? NO_HIGHLIGHT
-        : { activeId: hoveredId, neighborIds: adjacency.get(hoveredId) ?? new Set() },
-    [hoveredId, adjacency],
-  );
+        : { activeId: hoveredId, neighborIds: adjacency.get(hoveredId) ?? new Set<string>() };
+    if (!shownPath?.steps) return hover;
+    const { from, to, steps } = shownPath;
+    return {
+      ...hover,
+      path: {
+        ends: new Set([from, to]),
+        nodeIds: new Set(steps.map((s) => s.nodeId)),
+        edgeIds: new Set(steps.map((s) => s.edge.id)),
+      },
+    };
+  }, [hoveredId, adjacency, shownPath]);
 
   const titleOf = (id: string) => nodes.find((n) => n.id === id)?.data.label ?? '?';
 
@@ -604,6 +715,7 @@ function GraphCanvas() {
 
   return (
     <div
+      ref={canvasRef}
       className={`graph-page graph-main${dragging ? ' is-dragging' : ''}${
         shadingOn(settings, nodes.length) ? ' is-shaded' : ''
       }`}
@@ -782,6 +894,20 @@ function GraphCanvas() {
               {/* One stacked panel: separate panels overlap (and steal taps) on narrow screens. */}
               <Panel position="top-left" className="graph-panel">
                 {!readOnly && <NewNodeForm />}
+                {shownPath && (
+                  <PathPanel
+                    key={`${shownPath.from}|${shownPath.to}`}
+                    fromId={shownPath.from}
+                    toId={shownPath.to}
+                    path={shownPath.steps}
+                    titleOf={(id) => names.get(id) ?? '?'}
+                    focusOnMount={pathAsked}
+                    onClose={() => {
+                      followPath.current = null;
+                      setPathEnds(null);
+                    }}
+                  />
+                )}
                 {graph.isError && <p className="error">{errorText(graph.error)}</p>}
                 {movePositions.isError && (
                   <p className="error">

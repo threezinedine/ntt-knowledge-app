@@ -53,7 +53,9 @@ export function LevelUpCelebration() {
   useEffect(() => {
     if (!shown) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) close();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault(); // one Escape closes one thing
+      close();
     };
     window.addEventListener('keydown', onKey);
     if (held) {

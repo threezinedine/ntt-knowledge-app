@@ -313,6 +313,14 @@ export const COMMANDS = [
     when: 'cmdWhen.graph',
   },
   {
+    id: 'km.graph.findPath',
+    title: 'cmd.findPath',
+    category: 'cmdCategory.graph',
+    keys: ['Alt+P'],
+    macKeys: ['Ctrl+Alt+P'],
+    when: 'cmdWhen.graph',
+  },
+  {
     id: 'km.graph.fitView',
     title: 'cmd.fitView',
     category: 'cmdCategory.graph',

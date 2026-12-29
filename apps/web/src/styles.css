@@ -1090,6 +1090,52 @@ button.small {
 .graph-panel > p {
   margin: 6px 4px 0;
 }
+/* The shortest path, spelled out over the canvas: opaque like the toolbar. */
+.path-panel {
+  margin-top: 8px;
+  padding: 8px 10px;
+  max-height: min(320px, 45vh);
+  overflow: auto;
+  background-color: var(--surface-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  box-shadow: var(--elev-2);
+}
+.path-panel header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.path-panel header p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.path-panel ol {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.path-panel li a {
+  overflow-wrap: anywhere;
+}
+.path-link {
+  display: block;
+  padding: 1px 0 1px 8px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.path-panel:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring) !important;
+}
+@media (max-width: 800px) {
+  .path-panel {
+    max-height: 170px; /* the dots of the path are placed below it */
+  }
+}
 /* Obsidian-like graph: dark canvas, grey dots, thin lines, purple focus
    (colours: --graph-* in tokens.css). */
 .graph-page .react-flow {
@@ -1191,7 +1237,8 @@ button.subtle.panel-toggle {
   background-color: var(--graph-accent);
   --node-glow: 0 0 0 4px rgb(139 108 246 / 25%), 0 0 18px 2px rgb(139 108 246 / 55%);
 }
-.km-node--neighbor {
+.km-node--neighbor,
+.km-node--path {
   --node-ring: 0 0 0 2px var(--graph-accent);
 }
 .km-node--dim {
@@ -1220,8 +1267,9 @@ button.subtle.panel-toggle {
     0 0 6px var(--graph-bg);
   pointer-events: none;
 }
-/* The hovered dot's name: a raised pill. */
-.km-node--active .km-node-label {
+/* The hovered dot's name, and the names along a path: a raised pill. */
+.km-node--active .km-node-label,
+.km-node--path .km-node-label {
   top: calc(100% + 6px);
   padding: 1px 8px;
   border: 1px solid var(--hairline);

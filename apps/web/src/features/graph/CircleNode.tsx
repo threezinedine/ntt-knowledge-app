@@ -16,7 +16,7 @@ import { nodeHighlight, useGraphHighlight } from './highlight';
  * the rim that appears on hover.
  */
 export function CircleNode({ id, data, selected }: NodeProps<KmFlowNode>) {
-  const state = nodeHighlight(useGraphHighlight(), id);
+  const state = nodeHighlight(useGraphHighlight(), id, selected);
   // Below this zoom, labels hide like in Obsidian to keep the graph readable.
   const { labelMinZoom } = useGraphSettings();
   const showLabel = useViewportStore((s) => s.transform[2] >= labelMinZoom);
@@ -46,7 +46,9 @@ export function CircleNode({ id, data, selected }: NodeProps<KmFlowNode>) {
         position={HandlePosition.Bottom}
         className="km-handle km-handle--source"
       />
-      {(showLabel || state === 'active') && <span className="km-node-label">{data.label}</span>}
+      {(showLabel || state === 'active' || state === 'path') && (
+        <span className="km-node-label">{data.label}</span>
+      )}
     </div>
   );
 }

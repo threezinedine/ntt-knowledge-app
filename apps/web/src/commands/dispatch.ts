@@ -87,7 +87,7 @@ export function suspendKeybindings(): () => void {
  * inert: a palette opened behind it couldn't take focus, and navigating away
  * would throw away what was typed. Shortcuts wait until it closes.
  */
-function modalDialogOpen(): boolean {
+export function modalDialogOpen(): boolean {
   try {
     return document.querySelector('dialog:modal') !== null;
   } catch {

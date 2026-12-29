@@ -9,7 +9,8 @@ export function WikilinkEdge({ id, source, target }: EdgeProps<KmFlowEdge>) {
   const sourceNode = useInternalNode<KmFlowNode>(source);
   const targetNode = useInternalNode<KmFlowNode>(target);
   // Hovering a dot lights its real links only: a wikilink's far end isn't a lit neighbour.
-  const state = edgeHighlight(useGraphHighlight(), source, target) === 'normal' ? 'normal' : 'dim';
+  const state =
+    edgeHighlight(useGraphHighlight(), id, source, target) === 'normal' ? 'normal' : 'dim';
   if (!sourceNode || !targetNode) return null;
   const { path } = edgeGeometry(toCircle(sourceNode), toCircle(targetNode), false);
   return (
