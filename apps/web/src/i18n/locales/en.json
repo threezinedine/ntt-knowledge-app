@@ -54,6 +54,7 @@
   "editor.hintTitle": "{keys} title",
   "editor.hintShortName": "{keys} short name",
   "editor.hintToggleName": "{keys} full ↔ short",
+  "editor.hintPush": "{keys} push to the hub",
   "editor.hintContent": "{keys} content",
   "editor.hintEnter": "{enter} in the title goes to the content",
   "editor.hintVim": "Vim (Normal mode): {j} from the title down, {k} on the first line back up, {esc} = Esc",

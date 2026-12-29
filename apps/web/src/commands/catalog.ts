@@ -123,7 +123,9 @@ export const COMMANDS = [
     id: 'km.sync.push',
     title: 'cmd.syncPush',
     category: 'cmdCategory.data',
-    keys: [],
+    // U = upload.
+    keys: ['Alt+U'],
+    macKeys: ['Ctrl+Alt+U'],
   },
   {
     id: 'km.sync.pull',

@@ -135,6 +135,41 @@ test.describe('sync with a hub', () => {
     await expect(indicator(page)).toHaveAccessibleName(/^Up to date with the hub/);
   });
 
+  test('Alt+U pushes from a note without a dialog; over a newer version it asks', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Hardware keyboard.');
+    const node = await api.createNode({ title: 'Quick' });
+    await api.publishToHub();
+    await page.goto(`/nodes/${node.id}`);
+    await expect(page.getByTestId('jump-hint')).toContainText('Alt+U push to the hub');
+    await expect(indicator(page)).toHaveAccessibleName(/^Up to date/);
+    await expect(page.locator('.cm-content')).toBeFocused();
+    await page.keyboard.type('typed just now');
+    await page.keyboard.press('Alt+U'); // not saved yet: saved first, then pushed
+    await expect(page.locator('.toast', { hasText: 'Pushed' })).toBeVisible();
+    await expect(syncDialog(page)).toHaveCount(0);
+    await expect(page.locator('.cm-content')).toBeFocused();
+    const latest = (await (await page.request.get('/api/hub/latest')).json()) as HubLatest;
+    expect(latest.snapshot.tables.nodes.find((n) => n.id === node.id)?.content).toBe(
+      'typed just now',
+    );
+
+    // Nothing new to push: says so, no new version.
+    await page.keyboard.press('Alt+U');
+    await expect(page.locator('.toast', { hasText: 'Up to date' })).toBeVisible();
+
+    // This page hasn't noticed the laptop's version: the hub refuses, and it asks.
+    await otherDevicePushes(page.request, 'From the laptop');
+    await page.keyboard.type('!');
+    await page.keyboard.press('Alt+U');
+    await expect(
+      syncDialog(page).getByRole('heading', { name: 'Overwrite the hub’s newest version?' }),
+    ).toBeVisible();
+  });
+
   test('restore an older hub version, then push it as the newest', async ({
     page,
     api,

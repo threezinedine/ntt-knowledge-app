@@ -1,7 +1,7 @@
-import type { SyncState } from '@km/core';
+import { hubIsNewer, type SyncState } from '@km/core';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { PULLED_NOTE_KEY, RESTORED_NOTE_KEY, useSyncStatus } from '../../api/queries';
+import { PULLED_NOTE_KEY, RESTORED_NOTE_KEY, useSyncPush, useSyncStatus } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
 import { SyncIcon } from '../../components/icons';
 import { showToast } from '../../components/toast';
@@ -90,6 +90,33 @@ export function SyncHost() {
   const pullOnly = isNativeApp();
   const ui = useSyncUi();
   const openSync = useOpenSync();
+  const status = useSyncStatus(canSync);
+  const push = useSyncPush();
+  /**
+   * The Push command: straight to the hub, with only a note. Whatever needs an
+   * answer (no hub yet, a version there this device hasn't pulled) or explaining
+   * (an error) goes to the dialog, which tries the same push and asks or says why.
+   */
+  const pushNow = () => {
+    if (push.isPending) return;
+    const before = status.data;
+    if (!before?.connected || hubIsNewer(before)) {
+      openSync('push');
+      return;
+    }
+    showToast(t('sync.pushing'));
+    push.mutate(false, {
+      onSuccess: (after) => {
+        if (!after.connected || !after.synced) return;
+        const { version } = after.synced;
+        const same = before.synced?.version === version;
+        showToast(t(same ? 'sync.state.upToDate' : 'sync.pushed', { version }));
+      },
+      onError: () => {
+        openSync('push');
+      },
+    });
+  };
   useCommandHandler(
     'km.sync.open',
     () => {
@@ -97,13 +124,7 @@ export function SyncHost() {
     },
     canSync,
   );
-  useCommandHandler(
-    'km.sync.push',
-    () => {
-      openSync('push');
-    },
-    canSync && !pullOnly,
-  );
+  useCommandHandler('km.sync.push', pushNow, canSync && !pullOnly);
   useCommandHandler(
     'km.sync.pull',
     () => {
@@ -112,7 +133,6 @@ export function SyncHost() {
     canSync,
   );
 
-  const status = useSyncStatus(canSync);
   // The phone's copy is never edited: nothing of its own to lose.
   const unpushed = !pullOnly && status.data?.connected === true && status.data.localChanged;
   useEffect(() => {

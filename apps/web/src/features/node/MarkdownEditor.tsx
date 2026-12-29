@@ -8,6 +8,7 @@ import { Keys } from '../../commands/Keys';
 import { useBindings } from '../../commands/keybindingStore';
 import { useCommandHandler } from '../../commands/registry';
 import { useCommandTooltip, type TooltipProps } from '../../commands/useCommandTooltip';
+import { useNarrowScreen } from '../../hooks/narrowScreen';
 import { useI18n } from '../../i18n/context';
 import { WikiMarkdown } from './WikiMarkdown';
 import { wikilinkCompletion, wikilinkNames, type WikilinkName } from './wikilinkCompletion';
@@ -30,7 +31,9 @@ type Mode = 'edit' | 'preview' | 'split';
 const MODES: readonly Mode[] = ['edit', 'split', 'preview'];
 
 export function MarkdownEditor({ value, onChange, vim, onExitUp, handle }: Props) {
-  const [mode, setMode] = useState<Mode>('edit');
+  // Side by side from the start (the user's choice); a narrow screen would stack them.
+  const narrow = useNarrowScreen();
+  const [mode, setMode] = useState<Mode>(narrow ? 'edit' : 'split');
   const { t } = useI18n();
   const { cmRef, focus, onCreateEditor } = useCodeMirrorFocus();
   const label = t('editor.content');

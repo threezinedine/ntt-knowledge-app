@@ -144,9 +144,8 @@ test.describe('keyboard shortcuts', () => {
     // (A chord's two steps are separate key caps: no space between them in the text.)
     await expect(page.getByRole('tooltip')).toHaveText(/Show Editor Only\s*Ctrl\+K\s*E/);
 
-    // Alt+V goes round: edit → split → preview → edit (typing again).
-    await page.locator('.cm-content').click();
-    await page.keyboard.press('Alt+V');
+    // A note opens split, ready to type. Alt+V goes round: → preview → edit (typing again).
+    await expect(page.locator('.cm-content')).toBeFocused();
     await expect(tab('Split')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Alt+V');
     await expect(tab('Preview')).toHaveAttribute('aria-selected', 'true');
