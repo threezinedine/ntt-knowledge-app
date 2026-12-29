@@ -194,12 +194,14 @@ test.describe('read-only mode (the phone app)', () => {
     await api.createNode({ title: 'Bản đồ', content: 'Con đường ngắn nhất.' });
     await api.createNode({ title: 'Khác', content: 'Không có gì.' });
     await phoneWithCopy(page, api);
+    // The engine is up (tests block the service worker, so its files come from the server).
+    await expect(page.locator('.react-flow__node', { hasText: 'Bản đồ' })).toBeVisible();
     await context.setOffline(true);
     await showNodeList(page);
     await page.getByRole('searchbox', { name: 'Search nodes' }).fill('con duong');
     const links = page.getByRole('navigation', { name: 'Nodes' }).getByRole('link');
     await expect(links).toHaveText([/Bản đồ.*Con đường ngắn nhất/]);
     await links.first().click();
-    await expect(page.getByText('Con đường ngắn nhất.')).toBeVisible();
+    await expect(page.getByRole('main').getByText('Con đường ngắn nhất.')).toBeVisible();
   });
 });
