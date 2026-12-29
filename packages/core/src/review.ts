@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { NodeNames } from './names.js';
 import { idSchema } from './schemas/common.js';
 
 /**
@@ -45,9 +46,8 @@ export function nextReview(step: number, result: ReviewResult): { step: number; 
   return { step: Math.min(at + 1, last), days: REVIEW_STEPS_DAYS[at] ?? 1 };
 }
 
-export interface ReviewNode {
+export interface ReviewNode extends NodeNames {
   id: string;
-  title: string;
   exp: number;
   answeredWhys: number;
   maxDepth: number;

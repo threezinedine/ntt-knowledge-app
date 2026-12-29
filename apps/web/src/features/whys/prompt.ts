@@ -1,5 +1,5 @@
 import type { PromptLanguage } from '../ai/copyPrompt';
-import { WHYS_FORMAT, type NodeEdges, type WhyItem, type WhySession } from '@km/core';
+import { fullName, WHYS_FORMAT, type NodeEdges, type WhyItem, type WhySession } from '@km/core';
 
 /**
  * The prompt the user pastes into any AI chat to run a 5 Whys session on a
@@ -172,8 +172,8 @@ export function buildWhysPrompt(input: PromptInput, lang: PromptLanguage): strin
   const inc = input.edges?.incoming ?? [];
   if (out.length + inc.length > 0) {
     lines.push('', x.related);
-    for (const e of out) lines.push(`- ${input.title} -[${e.edge.name}]-> ${e.neighbor.title}`);
-    for (const e of inc) lines.push(`- ${e.neighbor.title} -[${e.edge.name}]-> ${input.title}`);
+    for (const e of out) lines.push(`- ${input.title} -[${e.edge.name}]-> ${fullName(e.neighbor)}`);
+    for (const e of inc) lines.push(`- ${fullName(e.neighbor)} -[${e.edge.name}]-> ${input.title}`);
   }
 
   if (input.sessions.length > 0) {

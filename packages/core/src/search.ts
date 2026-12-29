@@ -6,6 +6,8 @@
  * SQLite's LIKE can't do this beyond ASCII.
  */
 
+import type { NodeNames } from './names.js';
+
 /** Where the query was found in a note's text, with some text around it. */
 export interface SearchSnippet {
   before: string;
@@ -14,10 +16,12 @@ export interface SearchSnippet {
 }
 
 /** GET /api/nodes/search: a note that has every word of the query. */
-export interface NodeSearchHit {
+export interface NodeSearchHit extends NodeNames {
   id: string;
-  title: string;
-  /** null when the title alone has every word. */
+  /**
+   * null when the name shown has every word. A quote of the note's other name
+   * when that one was needed, else of its text.
+   */
   snippet: SearchSnippet | null;
 }
 

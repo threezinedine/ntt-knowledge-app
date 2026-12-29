@@ -142,3 +142,96 @@ describe('POST /api/nodes/:id/wikilinks', () => {
     await ro.close();
   });
 });
+
+describe('short names and wikilinks', () => {
+  const FULL = 'Instruction Set Architecture';
+  const patch = (id: string, body: object) => t.request('PATCH', `/api/nodes/${id}`, body);
+
+  it('a title that becomes the short name keeps its links, and the new title is linked', async () => {
+    const isa = await node('ISA');
+    const cpu = await node(
+      'CPU',
+      'Runs an [[ISA]]. An instruction set architecture is a contract.',
+    );
+    await patch(isa.id, { title: FULL, shortTitle: 'ISA' });
+    await sync(isa.id);
+    expect(await content(cpu.id)).toBe(
+      `Runs an [[ISA]]. An [[${FULL}|instruction set architecture]] is a contract.`,
+    );
+    expect((await t.request<WikilinkPair[]>('GET', '/api/wikilinks')).body).toEqual([
+      { fromId: cpu.id, toId: isa.id },
+    ]);
+  });
+
+  it('a new short name is linked where it is written, and in a note of its own', async () => {
+    const isa = await node(FULL, 'The ISA itself.');
+    const cpu = await node('CPU', 'An ISA, not isa.');
+    await patch(isa.id, { shortTitle: 'ISA' });
+    expect((await sync(isa.id)).body.changedIds).toEqual([cpu.id]);
+    expect(await content(cpu.id)).toBe('An [[ISA]], not isa.');
+    const gpu = await node('GPU', 'Its ISA is hidden.');
+    await sync(gpu.id);
+    expect(await content(gpu.id)).toBe('Its [[ISA]] is hidden.');
+  });
+
+  it('changing or removing a short name rewrites its links', async () => {
+    const isa = await node(FULL);
+    await patch(isa.id, { shortTitle: 'IS' });
+    await sync(isa.id);
+    const cpu = await node('CPU', '[[IS]] and [[IS|the set]]');
+    // Two edits before settling: the first name is the one in the links.
+    await patch(isa.id, { shortTitle: 'ISAx' });
+    await patch(isa.id, { shortTitle: 'ISA' });
+    // The tab was closed: replayed at start-up.
+    await t.request('POST', '/api/wikilinks/pending');
+    expect(await content(cpu.id)).toBe('[[ISA]] and [[ISA|the set]]');
+    await patch(isa.id, { shortTitle: null });
+    await sync(isa.id);
+    expect(await content(cpu.id)).toBe(`[[${FULL}]] and [[${FULL}|the set]]`);
+  });
+
+  it("renaming a note leaves links to another's short name alone", async () => {
+    const isa = await node(FULL);
+    await patch(isa.id, { shortTitle: 'ISA' });
+    await sync(isa.id);
+    const cpu = await node('CPU', '[[ISA]] and [[ISA|the contract]]');
+    const twin = await node('ISA');
+    await sync(twin.id, true);
+    await patch(twin.id, { title: 'ISA history' });
+    await sync(twin.id);
+    expect(await content(cpu.id)).toBe('[[ISA]] and [[ISA|the contract]]');
+  });
+
+  it("a short name [[...]] can't hold: links get the title", async () => {
+    const isa = await node(FULL);
+    await patch(isa.id, { shortTitle: 'ISA' });
+    await sync(isa.id);
+    const cpu = await node('CPU', '[[ISA]]');
+    await patch(isa.id, { shortTitle: 'ISA [v2]' });
+    await sync(isa.id);
+    expect(await content(cpu.id)).toBe(`[[${FULL}]]`);
+  });
+
+  it('a mention of a short name opens its note, though another is titled like it', async () => {
+    await node('can');
+    const can = await node('Controller Area Network');
+    const car = await node('Car', 'Uses CAN.');
+    await patch(can.id, { shortTitle: 'CAN' });
+    await sync(can.id);
+    expect(await content(car.id)).toBe('Uses [[CAN]].');
+    expect((await t.request<WikilinkPair[]>('GET', '/api/wikilinks')).body).toEqual([
+      { fromId: car.id, toId: can.id },
+    ]);
+  });
+
+  it("leaves links alone that open another note's title", async () => {
+    const isa = await node(FULL);
+    await patch(isa.id, { shortTitle: 'ISA' });
+    await sync(isa.id);
+    await node('ISA');
+    const cpu = await node('CPU', '[[ISA]]');
+    await patch(isa.id, { shortTitle: 'I.S.A.' });
+    await sync(isa.id);
+    expect(await content(cpu.id)).toBe('[[ISA]]');
+  });
+});

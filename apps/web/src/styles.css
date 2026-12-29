@@ -507,6 +507,30 @@ h4 {
 .title-input:hover {
   border-color: var(--border);
 }
+/* The note's short name, under its title: quiet until used. */
+.short-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.short-title-input {
+  width: 280px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.short-title-input:hover {
+  border-color: var(--border);
+}
+.short-toggle {
+  white-space: nowrap;
+}
+.node-view-other-name {
+  margin: 0;
+}
 /* Saved / saving / not saved: a pill with a dot in its colour, the word kept. */
 .save-status {
   display: inline-flex;
@@ -1754,7 +1778,8 @@ kbd {
 .title-vim .cm-editor.cm-focused {
   outline: none;
 }
-.vim-toggle[aria-pressed='true'] {
+.vim-toggle[aria-pressed='true'],
+.short-toggle[aria-pressed='true'] {
   color: var(--accent);
   border-color: var(--accent);
 }

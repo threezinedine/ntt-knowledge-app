@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Edge } from './schemas/edge.js';
+import type { NodeNames } from './names.js';
 import type { GraphNode } from './schemas/node.js';
 
 /**
@@ -24,7 +25,7 @@ export type LocalGraphNode = GraphNode & {
 /** A link from a node in the local graph to one outside it: context only. */
 export interface BoundaryLink {
   edge: Edge;
-  outside: { id: string; title: string };
+  outside: NodeNames & { id: string };
 }
 
 export interface LocalGraph {

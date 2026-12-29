@@ -145,6 +145,14 @@ export const COMMANDS = [
     when: 'cmdWhen.node',
   },
   {
+    id: 'km.node.toggleShortName',
+    title: 'cmd.toggleShortName',
+    category: 'cmdCategory.node',
+    keys: ['Alt+S'],
+    macKeys: ['Ctrl+Alt+S'],
+    when: 'cmdWhen.node',
+  },
+  {
     // Vim-ish: K = up to the title, J = down into the content.
     id: 'km.node.focusTitle',
     title: 'cmd.focusTitle',

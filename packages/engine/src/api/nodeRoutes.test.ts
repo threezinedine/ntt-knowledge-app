@@ -77,6 +77,8 @@ describe('nodes API', () => {
     expect(graph[1]).toEqual({
       id: maps.id,
       title: 'Bản đồ',
+      shortTitle: null,
+      showShort: false,
       snippet: { before: 'Con đường là một **', match: 'graph', after: '**.' },
     });
     // A limit never costs an older title match its place.
@@ -211,5 +213,41 @@ describe('PATCH /api/nodes/positions', () => {
         })
       ).status,
     ).toBe(400);
+  });
+});
+
+describe('short names', () => {
+  const FULL = 'Instruction Set Architecture';
+
+  it('are kept beside the props, never in them', async () => {
+    const isa = await createNode(FULL, { shortTitle: 'ISA', props: { year: 1964 } });
+    expect(isa).toMatchObject({ shortTitle: 'ISA', showShort: false, props: { year: 1964 } });
+    const patch = async (body: object) =>
+      (await t.request<GraphNode>('PATCH', `/api/nodes/${isa.id}`, body)).body;
+    expect(await patch({ showShort: true })).toMatchObject({ shortTitle: 'ISA', showShort: true });
+    // Editing the props leaves the names alone, and the other way round.
+    expect(await patch({ props: { a: 1 } })).toMatchObject({ shortTitle: 'ISA', props: { a: 1 } });
+    expect(await patch({ shortTitle: null })).toMatchObject({ shortTitle: null, props: { a: 1 } });
+    expect((await t.request('PATCH', `/api/nodes/${isa.id}`, { shortTitle: ' ' })).status).toBe(
+      400,
+    );
+    const read = (await t.request<GraphNode>('GET', `/api/nodes/${isa.id}`)).body;
+    expect(await patch({ shortTitle: null })).toEqual(read); // no-op: nothing written
+  });
+
+  it('are searched too; a match on the name not shown quotes it', async () => {
+    const isa = await createNode(FULL, { shortTitle: 'ISA', content: 'A contract.' });
+    const search = async (q: string) =>
+      (
+        await t.request<NodeSearchHit[]>('GET', `/api/nodes/search?q=${encodeURIComponent(q)}`)
+      ).body.map((n) => n.snippet);
+    expect(await search('architecture')).toEqual([null]);
+    expect(await search('isa')).toEqual([{ before: '', match: 'ISA', after: '' }]);
+    expect(await search('isa contract')).toEqual([{ before: 'A ', match: 'contract', after: '.' }]);
+    await t.request('PATCH', `/api/nodes/${isa.id}`, { showShort: true });
+    expect(await search('isa')).toEqual([null]);
+    expect(await search('architecture')).toEqual([
+      { before: 'Instruction Set ', match: 'Architecture', after: '' },
+    ]);
   });
 });

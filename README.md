@@ -22,6 +22,7 @@ Setup and configuration: **[INSTALL.md](INSTALL.md)**.
 
 - [Notes](#notes)
 - [Links](#links)
+- [Full and short names](#full-and-short-names)
 - [Wikilinks](#wikilinks)
 - [Graph view](#graph-view)
 - [Tags and fields](#tags-and-fields)
@@ -71,13 +72,23 @@ Links are directed and named: _from_ → **relation** → _to_. The relation is 
 - Two notes can have several links between them, in either direction, and a note can
   link to itself. Each one is drawn separately.
 
+## Full and short names
+
+A note can have a second, short name under its title: _Instruction Set Architecture_ and
+`ISA`. Only one is shown at a time, in the graph, the lists and wikilinks alike; each note
+remembers which. Switch it with **Show short name** on the note's page (`Alt+S`) or from
+the note's right-click menu. The choice syncs with the note. Search, **Go to Note** and
+wikilinks find the note by either name.
+
 ## Wikilinks
 
 Write `[[Title]]` in a note's content to point to another note, or `[[Title|other text]]`
 to show different words. In the preview (and on the phone) it is a link to that note. A
 wikilink is only a link in the text: it doesn't add a link to the graph.
 
-- **Typing `[[`** suggests note titles; pick one to complete it.
+- **Typing `[[`** suggests note names; pick one to complete it.
+- **Short names work too:** `[[ISA]]` and `[[Instruction Set Architecture]]` open the same
+  note, and both show the name that note shows. Words of your own after `|` stay.
 - **Mentions are linked for you.** When you leave a note you edited, words in it that
   are another note's title become wikilinks (any case: `redis` becomes
   `[[Redis|redis]]`, so the text reads the same). Adding a note on the graph, or
@@ -86,7 +97,11 @@ wikilink is only a link in the text: it doesn't add a link to the graph.
   this way.
 - **Renaming a note** rewrites `[[Old title]]` to `[[New title]]` in every other note,
   once you leave it (or the next time the app starts, if you closed it first). Not when
-  another note has the old or the new title: those links may mean that one.
+  another note has the old name (as title or short name) or the new title: those links may
+  mean that one.
+- **Short names** are linked and rewritten the same way, but only as they are written: with
+  the short name `CAN`, the word "can" is left alone. If a short name is also another
+  note's title, `[[...]]` opens the note with that title.
 - Code, existing links, web and e-mail addresses and HTML are left alone, and so are
   words joined to others by `-` or `.` (`redis-cli`). Inside a table only an exact match
   is linked (`|` would split the cell). A `[[Title]]` that matches no
@@ -208,10 +223,10 @@ includes the titles, tags and content of those notes. The AI gives every link a 
 ## Finding things
 
 - **Sidebar**: all notes, most recently edited first, with a search
-  (`Ctrl+Shift+F`) through titles and text, offline too and on the phone. Every word must
+  (`Ctrl+Shift+F`) through titles, short names and text, offline too and on the phone. Every word must
   be in the note; a match in the text shows the words around it. Typing without accents
   works: `duong` finds _đường_.
-- **Go to Note** (`Ctrl+P`): type part of a title and press Enter.
+- **Go to Note** (`Ctrl+P`): type part of a title or short name and press Enter.
 - **Command palette** (`F1` or `Ctrl+Shift+P`): every action, with recently used
   commands first.
 - **Reveal in Graph** (from a note's menu): opens the graph centred on that note.

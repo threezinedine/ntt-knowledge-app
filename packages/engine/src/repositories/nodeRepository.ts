@@ -1,13 +1,13 @@
-import { createNoteSearch } from '@km/core';
+import { createNoteSearch, displayTitle, hiddenTitle, packProps, unpackProps } from '@km/core';
 import type {
   CreateNodeData,
   GraphNode,
   NodeListQuery,
+  NodeNames,
   NodeSearchHit,
   NodeSearchQuery,
   NodeSummary,
   Position,
-  Props,
   UpdateNodeInput,
 } from '@km/core';
 import { countWords } from '@km/core';
@@ -28,23 +28,29 @@ interface NodeRow {
   tag_ids: string;
 }
 
-type SummaryRow = Pick<NodeRow, 'id' | 'title' | 'pos_x' | 'pos_y'>;
+type SummaryRow = Pick<NodeRow, 'id' | 'title' | 'props' | 'pos_x' | 'pos_y'>;
 
 const toPosition = (row: Pick<NodeRow, 'pos_x' | 'pos_y'>): Position | null =>
   row.pos_x === null || row.pos_y === null ? null : { x: row.pos_x, y: row.pos_y };
 
-type SearchRow = Pick<GraphNode, 'id' | 'title' | 'content'>;
+type SearchRow = Pick<NodeRow, 'id' | 'title' | 'content' | 'props'>;
+
+/** A row's title and short name (which is stored in its props). */
+export const toNames = (row: Pick<NodeRow, 'title' | 'props'>): NodeNames => {
+  const { shortTitle, showShort } = unpackProps(parseJsonObject(row.props));
+  return { title: row.title, shortTitle, showShort };
+};
 
 const toSummary = (row: SummaryRow): NodeSummary => ({
   id: row.id,
-  title: row.title,
+  ...toNames(row),
   position: toPosition(row),
 });
 
 const toNode = (row: NodeRow): GraphNode => ({
   ...toSummary(row),
   content: row.content,
-  props: parseJsonObject(row.props) as Props,
+  props: unpackProps(parseJsonObject(row.props)).props,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   tagIds: parseTagIds(row.tag_ids),
@@ -101,13 +107,13 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
       WHERE (node_id = :id OR other_node_id = :id) AND deleted_at IS NULL`,
   );
   const selectAllSummaries = db.prepare(
-    `SELECT n.id, n.title, l.pos_x, l.pos_y
+    `SELECT n.id, n.title, n.props, l.pos_x, l.pos_y
        FROM nodes n LEFT JOIN node_layouts l ON l.node_id = n.id
       WHERE n.deleted_at IS NULL ORDER BY n.id`,
   );
 
   const selectSearchable = db.prepare(
-    `SELECT id, title, content FROM nodes
+    `SELECT id, title, content, props FROM nodes
       WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC`,
   );
 
@@ -146,20 +152,29 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
     },
 
     /**
-     * Notes with every word of `q` in the title or the text: title matches
-     * first, each group most recently edited first.
+     * Notes with every word of `q` in a name (title or short) or the text: name
+     * matches first, each group most recently edited first.
      */
     search({ q, limit }: NodeSearchQuery): NodeSearchHit[] {
       const search = createNoteSearch(q);
       const inTitle: NodeSearchHit[] = [];
       const inText: NodeSearchHit[] = [];
       const rows = selectSearchable.all() as unknown as SearchRow[];
-      for (const { id, title, content } of rows) {
+      for (const row of rows) {
         if (inTitle.length === limit) break;
-        if (search.inTitle(title)) inTitle.push({ id, title, snippet: null });
+        const names = toNames(row);
+        const hit = { id: row.id, ...names };
+        const shown = displayTitle(names);
+        const other = hiddenTitle(names) ?? '';
+        if (search.inTitle(shown)) {
+          inTitle.push({ ...hit, snippet: null });
+          continue;
+        }
+        const inOther = search.inText(shown, other);
+        if (inOther) inTitle.push({ ...hit, snippet: inOther });
         else if (inTitle.length + inText.length < limit) {
-          const snippet = search.inText(title, content);
-          if (snippet) inText.push({ id, title, snippet });
+          const snippet = search.inText(`${shown}\n${other}`, row.content);
+          if (snippet) inText.push({ ...hit, snippet });
         }
       }
       return [...inTitle, ...inText].slice(0, limit);
@@ -183,7 +198,7 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
           title: data.title,
           content: data.content,
           words: countWords(data.content),
-          props: JSON.stringify(data.props),
+          props: JSON.stringify(packProps(data)),
           ts,
         });
         if (data.position) writeLayout(id, data.position);
@@ -203,20 +218,24 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
           title: patch.title ?? existing.title,
           content: patch.content ?? existing.content,
           props: patch.props ?? existing.props,
+          shortTitle: patch.shortTitle === undefined ? existing.shortTitle : patch.shortTitle,
+          showShort: patch.showShort ?? existing.showShort,
         };
+        const props = packProps(content);
         const position = patch.position === undefined ? existing.position : patch.position;
 
         let updatedAt = existing.updatedAt;
         const contentChanged =
           content.title !== existing.title ||
           content.content !== existing.content ||
-          !sameJson(content.props, existing.props);
+          !sameJson(props, packProps(existing));
         if (contentChanged) {
           updatedAt = nextTimestamp(now, existing.updatedAt);
           updateRow.run({
             id,
-            ...content,
-            props: JSON.stringify(content.props),
+            title: content.title,
+            content: content.content,
+            props: JSON.stringify(props),
             updated_at: updatedAt,
             // Recount only when the text changed (a rename keeps the count).
             words: content.content === existing.content ? null : countWords(content.content),
@@ -224,7 +243,13 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
         }
         if (!sameJson(position, existing.position)) writeLayout(id, position);
 
-        return { ...existing, ...content, position, updatedAt };
+        return {
+          ...existing,
+          ...content,
+          props: unpackProps(props).props,
+          position,
+          updatedAt,
+        };
       });
     },
 

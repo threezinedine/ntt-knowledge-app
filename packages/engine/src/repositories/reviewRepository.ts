@@ -14,7 +14,7 @@ import {
 import { transaction } from '../database.js';
 import { nextTimestamp, type RepoContext } from './context.js';
 import type { ExpRepository } from './expRepository.js';
-import type { NodeRepository } from './nodeRepository.js';
+import { toNames, type NodeRepository } from './nodeRepository.js';
 import type { SettingsRepository } from './settingsRepository.js';
 
 export type ReviewRepository = ReturnType<typeof createReviewRepository>;
@@ -66,7 +66,7 @@ export function createReviewRepository(
   { db, now, newId }: RepoContext,
   deps: { exp: ExpRepository; nodes: NodeRepository; settings: SettingsRepository },
 ) {
-  const selectTitles = db.prepare('SELECT id, title FROM nodes WHERE deleted_at IS NULL');
+  const selectTitles = db.prepare('SELECT id, title, props FROM nodes WHERE deleted_at IS NULL');
   const selectEdges = db.prepare('SELECT from_id, to_id FROM edges WHERE deleted_at IS NULL');
   const selectCards = db.prepare(
     `SELECT id, kind, node_id, other_node_id, step, due_at, updated_at
@@ -128,15 +128,18 @@ export function createReviewRepository(
   /** Every live node with what review needs to know about it. */
   function reviewNodes(config: LevelConfig): Map<string, ReviewNode> {
     const titles = new Map(
-      (selectTitles.all() as { id: string; title: string }[]).map((r) => [r.id, r.title]),
+      (selectTitles.all() as { id: string; title: string; props: string }[]).map((r) => [
+        r.id,
+        toNames(r),
+      ]),
     );
     const out = new Map<string, ReviewNode>();
     for (const node of deps.exp.nodes()) {
-      const title = titles.get(node.id);
-      if (title === undefined) continue;
+      const names = titles.get(node.id);
+      if (names === undefined) continue;
       out.set(node.id, {
         id: node.id,
-        title,
+        ...names,
         exp: nodeTotalExp(node, config),
         ...digStats(node.whyDepths),
       });

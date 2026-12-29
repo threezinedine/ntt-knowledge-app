@@ -1,4 +1,4 @@
-import type { Edge, NodeSummary } from '@km/core';
+import { displayTitle, type Edge, type NodeSummary } from '@km/core';
 import { degrees } from './flowMapping';
 import { DEFAULT_NODE_COLOR, degreeRange, radiusForDegree } from './graphGeometry';
 
@@ -57,7 +57,7 @@ export function toGraph3D(
     const prev = prevById.get(node.id);
     const base: Node3D = {
       id: node.id,
-      title: node.title,
+      title: displayTitle(node),
       color: DEFAULT_NODE_COLOR,
       radius: radiusForDegree(degree.get(node.id) ?? 0, range) / 2,
     };

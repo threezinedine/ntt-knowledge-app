@@ -1,4 +1,4 @@
-import { parseWikilinks } from '@km/core';
+import { parseWikilinks, type Wikilink } from '@km/core';
 
 /** The bits of an mdast tree this plugin reads and writes. */
 interface MdNode {
@@ -15,9 +15,12 @@ export const wikilinkHref = (id: string) => `/nodes/${id}`;
 /**
  * remark plugin: `[[Title]]` / `[[Title|text]]` in plain text become links to
  * that node's page (class `wikilink`). A title that matches no node stays as
- * written. Code is never touched: its text isn't a `text` node.
+ * written. `textOf` gives the words shown. Code is never touched: its text isn't a `text` node.
  */
-export function remarkWikilinks(resolve: (target: string) => string | null) {
+export function remarkWikilinks(
+  resolve: (target: string) => string | null,
+  textOf: (link: Wikilink, id: string) => string,
+) {
   const split = (value: string): MdNode[] => {
     const out: MdNode[] = [];
     let last = 0;
@@ -29,7 +32,7 @@ export function remarkWikilinks(resolve: (target: string) => string | null) {
         type: 'link',
         url: wikilinkHref(id),
         data: { hProperties: { className: 'wikilink' } },
-        children: [{ type: 'text', value: link.label ?? link.target }],
+        children: [{ type: 'text', value: textOf(link, id) }],
       });
       last = link.end;
     }

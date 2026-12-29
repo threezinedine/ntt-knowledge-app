@@ -63,6 +63,13 @@ whole words, ≥ 3 chars) are rewritten to `[[...]]` **only once a node is settl
 renaming rewrites `[[Old]]` → `[[New]]` in other nodes (the PATCH records the first old
 title in device_settings `wikilinkRenames`, replayed at start-up, cleared by a pull). An
 open editor takes text rewritten elsewhere only if it has no unsaved edits.
+Short names (`@km/core` names.ts, the user's design): a note may have `shortTitle` ("ISA")
+in its own field next to the title; **one name is shown**, chosen per note (`showShort`,
+synced; not a global switch). Show `displayTitle(node)` wherever a note is named, never
+`node.title` (the editor's title field aside); AI prompts use `fullName`. Stored in
+`nodes.props` under `km.shortTitle` / `km.showShort` (no format change, old hashes kept),
+which the API never shows in `props`. Search, Ctrl+P and wikilinks take both names; a
+title beats another note's short name (unless only the short one matches in exact case); short names are auto-linked in their exact case only.
 On the graph, wikilinks are dashed lines (graph settings `showWikilinks`, default on)
 that are **drawn only**: kept out of the `edges` state that drives forces, dot sizes,
 hover and selection; none where a real edge joins the pair. The node page's **local

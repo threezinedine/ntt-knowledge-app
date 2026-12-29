@@ -6,6 +6,8 @@ const node = (id: string, title: string, distance: number, content = ''): LocalG
   id,
   title,
   content,
+  shortTitle: null,
+  showShort: false,
   props: {},
   position: null,
   tagIds: id === 'cpu' ? ['t1'] : [],
@@ -33,7 +35,10 @@ const graph: LocalGraph = {
   ],
   edges: [edge('e1', 'cpu', 'cache', 'USES'), edge('e2', 'comp', 'cpu', 'TARGETS')],
   boundary: [
-    { edge: edge('e3', 'cache', 'mem', 'PART_OF'), outside: { id: 'mem', title: 'Memory' } },
+    {
+      edge: edge('e3', 'cache', 'mem', 'PART_OF'),
+      outside: { id: 'mem', title: 'Memory', shortTitle: null, showShort: false },
+    },
   ],
 };
 const tagPaths = (ids: readonly string[]) => (ids.includes('t1') ? ['Computer / Hardware'] : []);

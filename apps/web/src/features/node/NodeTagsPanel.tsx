@@ -1,4 +1,4 @@
-import type { GraphNode } from '@km/core';
+import { displayTitle, type GraphNode } from '@km/core';
 import { useRef, useState } from 'react';
 import { useTagLink } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
@@ -30,7 +30,7 @@ export function NodeTagsPanel({ node }: { node: GraphNode }) {
       <OwnerTags
         kind="nodes"
         ownerId={node.id}
-        ownerLabel={node.title}
+        ownerLabel={displayTitle(node)}
         tagIds={node.tagIds}
         index={index}
       />

@@ -6,6 +6,7 @@ import {
   renameWikilinks,
   wikilinkPairs,
   wikilinkSyncInputSchema,
+  wikilinkText,
 } from './wikilinks.js';
 
 describe('parseWikilinks', () => {
@@ -21,10 +22,10 @@ describe('parseWikilinks', () => {
 describe('createWikilinkResolver', () => {
   it('prefers the exact title, then any case, then the oldest node', () => {
     const resolve = createWikilinkResolver([
-      { id: '02', title: 'Redis' },
-      { id: '01', title: 'redis' },
-      { id: '03', title: 'Kafka' },
-      { id: '00', title: 'Kafka' },
+      { id: '02', title: 'Redis', shortTitle: null },
+      { id: '01', title: 'redis', shortTitle: null },
+      { id: '03', title: 'Kafka', shortTitle: null },
+      { id: '00', title: 'Kafka', shortTitle: null },
     ]);
     expect(resolve('Redis')).toBe('02');
     expect(resolve('redis')).toBe('01');
@@ -155,14 +156,75 @@ describe('renameWikilinks', () => {
 describe('wikilinkPairs', () => {
   it('resolves links to node pairs, once each, not to itself, not inside code', () => {
     const nodes = [
-      { id: '01', title: 'Redis', content: 'See [[Kafka]], [[kafka|again]], [[Redis]], [[Nope]].' },
-      { id: '02', title: 'Kafka', content: '`[[Redis]]` in code; [[Redis|the cache]] for real.' },
-      { id: '03', title: 'Plain', content: 'no links' },
+      {
+        id: '01',
+        title: 'Redis',
+        shortTitle: null,
+        content: 'See [[Kafka]], [[kafka|again]], [[Redis]], [[Nope]].',
+      },
+      {
+        id: '02',
+        title: 'Kafka',
+        shortTitle: null,
+        content: '`[[Redis]]` in code; [[Redis|the cache]] for real.',
+      },
+      { id: '03', title: 'Plain', shortTitle: null, content: 'no links' },
     ];
     expect(wikilinkPairs(nodes)).toEqual([
       { fromId: '01', toId: '02' },
       { fromId: '02', toId: '01' },
     ]);
+  });
+});
+
+describe('short names', () => {
+  const isa = { id: '02', title: 'Instruction Set Architecture', shortTitle: 'ISA' };
+
+  it('open the same note as its title; another note with that title wins', () => {
+    const resolve = createWikilinkResolver([isa]);
+    expect(resolve('ISA')).toBe('02');
+    expect(resolve('isa')).toBe('02');
+    expect(resolve('instruction set architecture')).toBe('02');
+    const withTitle = (title: string) =>
+      createWikilinkResolver([isa, { id: '03', title, shortTitle: null }]);
+    expect(withTitle('ISA')('ISA')).toBe('03');
+    // Not one that only matches in another case: "CAN" is not the note "can".
+    expect(withTitle('isa')('ISA')).toBe('02');
+    expect(withTitle('isa')('isa')).toBe('03');
+  });
+
+  it('a link shows the name the note shows, whichever was written', () => {
+    const show = (target: string, label: string | null, showShort: boolean) =>
+      wikilinkText({ target, label }, { ...isa, showShort });
+    expect(show('ISA', null, false)).toBe('Instruction Set Architecture');
+    expect(show('Instruction Set Architecture', null, true)).toBe('ISA');
+    expect(show('Instruction Set Architecture', 'instruction set architecture', true)).toBe('ISA');
+    expect(show('ISA', 'the instruction set', true)).toBe('the instruction set');
+    expect(
+      wikilinkText(
+        { target: 'Redis', label: 'redis' },
+        { title: 'Redis', shortTitle: null, showShort: false },
+      ),
+    ).toBe('redis');
+  });
+
+  it('are linked as mentions only as they are written, titles first', () => {
+    const link = (text: string) => linkMentions(text, ['CAN bus', 'Redis'], ['CAN', 'OS']);
+    const once = link('You can use CAN or a can bus on redis. OS.');
+    expect(once).toBe('You can use [[CAN]] or a [[CAN bus|can bus]] on [[Redis|redis]]. OS.');
+    expect(link(once)).toBe(once);
+  });
+
+  it('the longest name wins, title or short; a rejected one hides no other', () => {
+    expect(linkMentions('the CAN bus here', ['bus'], ['CAN bus'])).toBe('the [[CAN bus]] here');
+    expect(linkMentions('the can bus here', ['bus', 'can'], ['CAN bus'])).toBe(
+      'the [[can]] [[bus]] here',
+    );
+    expect(linkMentions('the CAN Bus here', [], ['CAN bus', 'CAN'])).toBe('the [[CAN]] Bus here');
+    // In a table a match that would need a label is left whole.
+    for (const row of ['| CAN Bus | x |', '| CAN  bus | x |']) {
+      expect(linkMentions(row, ['CAN bus', 'bus'], ['CAN'])).toBe(row);
+    }
   });
 });
 

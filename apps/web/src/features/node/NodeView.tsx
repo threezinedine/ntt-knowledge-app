@@ -1,4 +1,4 @@
-import type { EdgeWithNeighbor, GraphNode } from '@km/core';
+import { displayTitle, hiddenTitle, type EdgeWithNeighbor, type GraphNode } from '@km/core';
 import { useRef } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useNodeEdges } from '../../api/queries';
@@ -22,6 +22,7 @@ export function NodeView({ node }: { node: GraphNode }) {
   const edges = useNodeEdges(node.id);
   const tags = sortTagIds(node.tagIds, index);
   const props = Object.entries(node.props);
+  const otherName = hiddenTitle(node);
   const narrow = useNarrowScreen();
   const navigate = useNavigate();
   const linksRef = useRef<HTMLElement>(null);
@@ -43,7 +44,8 @@ export function NodeView({ node }: { node: GraphNode }) {
             {t('nodeView.back')}
           </button>
         )}
-        <h1 className="node-view-title">{node.title}</h1>
+        <h1 className="node-view-title">{displayTitle(node)}</h1>
+        {otherName !== null && <p className="muted node-view-other-name">{otherName}</p>}
         {linkCount !== null && linkCount > 0 && (
           <button
             type="button"
@@ -119,7 +121,7 @@ function LinkList(props: { label: string; items: EdgeWithNeighbor[]; outgoing?: 
                 {/* The icon is only seen: say the direction in the link's name too. */}
                 <span className="visually-hidden">{props.label}: </span>
                 <span className="relation-chip">{edge.name}</span>
-                <span className="link-row-title">{neighbor.title}</span>
+                <span className="link-row-title">{displayTitle(neighbor)}</span>
               </Link>
             </li>
           ))}

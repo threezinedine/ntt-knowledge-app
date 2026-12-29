@@ -6,6 +6,8 @@ const node = (id: string, title: string, extra: Partial<GraphNode> = {}): GraphN
   id,
   title,
   content: '',
+  shortTitle: null,
+  showShort: false,
   props: {},
   position: null,
   tagIds: [],

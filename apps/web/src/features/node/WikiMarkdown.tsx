@@ -1,4 +1,4 @@
-import { createWikilinkResolver } from '@km/core';
+import { createWikilinkResolver, wikilinkText } from '@km/core';
 import { useMemo } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import { Link } from 'react-router';
@@ -23,10 +23,16 @@ const components: Components = {
 /** A node's markdown with its [[wikilinks]] as links to the nodes they name. */
 export function WikiMarkdown({ children }: { children: string }) {
   const nodes = useGraph().data?.nodes;
-  const plugins = useMemo(
-    () => [remarkGfm, remarkWikilinks(createWikilinkResolver(nodes ?? []))],
-    [nodes],
-  );
+  const plugins = useMemo(() => {
+    const byId = new Map((nodes ?? []).map((n) => [n.id, n]));
+    return [
+      remarkGfm,
+      remarkWikilinks(createWikilinkResolver(nodes ?? []), (link, id) => {
+        const node = byId.get(id);
+        return node ? wikilinkText(link, node) : (link.label ?? link.target);
+      }),
+    ];
+  }, [nodes]);
   // react-markdown does not render raw HTML by default, so this is XSS-safe.
   return (
     <Markdown remarkPlugins={plugins} components={components}>

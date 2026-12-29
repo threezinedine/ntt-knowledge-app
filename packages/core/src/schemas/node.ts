@@ -3,14 +3,20 @@ import { entityMetaShape, idSchema, positionSchema, propsSchema } from './common
 import { tagIdsSchema } from './tag.js';
 
 export const NODE_TITLE_MAX = 200;
+export const NODE_SHORT_TITLE_MAX = 60;
 export const NODE_CONTENT_MAX = 1_000_000;
 
 export const nodeTitleSchema = z.string().trim().min(1).max(NODE_TITLE_MAX);
+export const nodeShortTitleSchema = z.string().trim().min(1).max(NODE_SHORT_TITLE_MAX);
 export const nodeContentSchema = z.string().max(NODE_CONTENT_MAX);
 
 export const nodeSchema = z.object({
   ...entityMetaShape,
   title: nodeTitleSchema,
+  /** A second, short name ("ISA"); see names.ts. */
+  shortTitle: nodeShortTitleSchema.nullable(),
+  /** Show the short name instead of the title, when there is one. */
+  showShort: z.boolean(),
   /** Markdown body. */
   content: nodeContentSchema,
   props: propsSchema,
@@ -23,10 +29,12 @@ export const nodeSchema = z.object({
 export type GraphNode = z.infer<typeof nodeSchema>;
 
 /** Lightweight projection used by the graph canvas and pickers. */
-export type NodeSummary = Pick<GraphNode, 'id' | 'title' | 'position'>;
+export type NodeSummary = Pick<GraphNode, 'id' | 'title' | 'shortTitle' | 'showShort' | 'position'>;
 
 export const createNodeInputSchema = z.strictObject({
   title: nodeTitleSchema,
+  shortTitle: nodeShortTitleSchema.nullable().default(null),
+  showShort: z.boolean().default(false),
   content: nodeContentSchema.default(''),
   props: propsSchema.default({}),
   position: positionSchema.nullable().default(null),
@@ -37,6 +45,8 @@ export type CreateNodeData = z.output<typeof createNodeInputSchema>;
 
 export const updateNodeInputSchema = z.strictObject({
   title: nodeTitleSchema.optional(),
+  shortTitle: nodeShortTitleSchema.nullable().optional(),
+  showShort: z.boolean().optional(),
   content: nodeContentSchema.optional(),
   props: propsSchema.optional(),
   position: positionSchema.nullable().optional(),

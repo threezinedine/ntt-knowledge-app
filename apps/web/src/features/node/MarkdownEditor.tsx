@@ -10,7 +10,7 @@ import { useCommandHandler } from '../../commands/registry';
 import { useCommandTooltip, type TooltipProps } from '../../commands/useCommandTooltip';
 import { useI18n } from '../../i18n/context';
 import { WikiMarkdown } from './WikiMarkdown';
-import { wikilinkCompletion } from './wikilinkCompletion';
+import { wikilinkCompletion, wikilinkNames, type WikilinkName } from './wikilinkCompletion';
 import type { FieldHandle } from './TitleField';
 import { useCodeMirrorFocus } from './cmFocus';
 import { editorTheme } from './cmTheme';
@@ -34,31 +34,31 @@ export function MarkdownEditor({ value, onChange, vim, onExitUp, handle }: Props
   const { t } = useI18n();
   const { cmRef, focus, onCreateEditor } = useCodeMirrorFocus();
   const label = t('editor.content');
-  // Titles for `[[` suggestions: read when suggesting, so no reconfigure per graph change.
+  // Names for `[[` suggestions: read when suggesting, so no reconfigure per graph change.
   const graphNodes = useGraph().data?.nodes;
-  const [titles] = useState(() => {
-    let list: string[] = [];
+  const [names] = useState(() => {
+    let list: WikilinkName[] = [];
     return {
       get: () => list,
-      set: (next: string[]) => {
+      set: (next: WikilinkName[]) => {
         list = next;
       },
     };
   });
   useEffect(() => {
-    titles.set((graphNodes ?? []).map((n) => n.title));
-  }, [graphNodes, titles]);
+    names.set(wikilinkNames(graphNodes ?? []));
+  }, [graphNodes, names]);
   // Stable per (vim, label): cheaper reconfigures.
   const extensions = useMemo(
     () => [
       // Vim first, so it sees keys before the other keymaps.
       ...(vim ? [Prec.highest(vimKeys({ status: true })), relativeLineNumbers] : []),
       markdown(),
-      wikilinkCompletion(titles.get),
+      wikilinkCompletion(names.get),
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': label }),
     ],
-    [vim, label, titles],
+    [vim, label, names],
   );
 
   // From Preview: switch to the editor; it focuses once its view exists.

@@ -25,6 +25,8 @@ describe('5 Whys inputs', () => {
     const n = repos.nodes.create({
       title: 'N',
       content: '',
+      shortTitle: null,
+      showShort: false,
       props: {},
       position: null,
       tagIds: [],
@@ -61,6 +63,8 @@ describe('content_words cache', () => {
     const n = repos.nodes.create({
       title: 'N',
       content: 'a b',
+      shortTitle: null,
+      showShort: false,
       props: {},
       position: null,
       tagIds: [],

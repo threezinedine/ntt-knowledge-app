@@ -38,7 +38,9 @@ export function createLocalGraphRepository(
         boundary: boundary.flatMap((edge) => {
           const outsideId = distance.has(edge.fromId) ? edge.toId : edge.fromId;
           const outside = nodes.get(outsideId);
-          return outside ? [{ edge, outside: { id: outside.id, title: outside.title } }] : [];
+          if (!outside) return [];
+          const { title, shortTitle, showShort } = outside;
+          return [{ edge, outside: { id: outsideId, title, shortTitle, showShort } }];
         }),
       };
     },

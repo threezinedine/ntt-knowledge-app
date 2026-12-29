@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { displayTitle, type NodeNames } from './names.js';
 
 /**
  * Wikilinks: `[[Title]]` or `[[Title|shown text]]` in a node's markdown links
@@ -10,6 +11,11 @@ import { z } from 'zod';
  * when the case differs, so the text reads the same. Renaming a node rewrites
  * `[[Old]]` to `[[New]]` everywhere. Code, existing links and URLs are left
  * alone.
+ *
+ * A note's short name (names.ts) works like its title: `[[ISA]]` and
+ * `[[Instruction Set Architecture]]` are the same link, shown with the name the
+ * note shows. Where one note's title is another's short name, the title wins,
+ * unless only the short name is written exactly so ("CAN", with a note "can").
  */
 
 /** `[[target]]` or `[[target|label]]`, on one line, no brackets inside. */
@@ -39,30 +45,61 @@ export function parseWikilinks(text: string): Wikilink[] {
 }
 
 /** Case-insensitive key for matching a link target to a title (runs of spaces count as one). */
-export const titleKey = (title: string): string => title.trim().replace(/\s+/g, ' ').toLowerCase();
+export const titleKey = (title: string): string => oneSpaced(title).toLowerCase();
+
+const oneSpaced = (title: string): string => title.trim().replace(/\s+/g, ' ');
 
 interface TitledNode {
   id: string;
   title: string;
+  shortTitle: string | null;
 }
 
 /**
- * Resolves link targets to node ids: the title written exactly first, then
- * any case. Several nodes with that title: the oldest (UUIDv7 ids sort by
- * creation time).
+ * Resolves link targets to node ids: a title written exactly first, then a
+ * short name written exactly, then either in any case. Several nodes with that
+ * name: the oldest (UUIDv7 ids sort by creation time).
  */
 export function createWikilinkResolver(nodes: readonly TitledNode[]) {
-  const exact = new Map<string, string>();
-  const loose = new Map<string, string>();
   const sorted = [...nodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  for (const n of sorted) {
-    const title = n.title.trim();
-    if (!exact.has(title)) exact.set(title, n.id);
-    const key = titleKey(title);
-    if (!loose.has(key)) loose.set(key, n.id);
-  }
-  return (target: string): string | null =>
-    exact.get(target.trim()) ?? loose.get(titleKey(target)) ?? null;
+  const lookup = (nameOf: (n: TitledNode) => string | null) => {
+    const exact = new Map<string, string>();
+    const loose = new Map<string, string>();
+    for (const n of sorted) {
+      const name = nameOf(n)?.trim();
+      if (name === undefined) continue;
+      if (!exact.has(name)) exact.set(name, n.id);
+      const key = titleKey(name);
+      if (!loose.has(key)) loose.set(key, n.id);
+    }
+    return { exact, loose };
+  };
+  const byTitle = lookup((n) => n.title);
+  const byShort = lookup((n) => n.shortTitle);
+  return (target: string): string | null => {
+    const [name, key] = [target.trim(), titleKey(target)];
+    return (
+      byTitle.exact.get(name) ??
+      byShort.exact.get(name) ??
+      byTitle.loose.get(key) ??
+      byShort.loose.get(key) ??
+      null
+    );
+  };
+}
+
+/**
+ * The words a wikilink shows: the name its note shows, whichever one was
+ * written. Words of its own (`[[ISA|the instruction set]]`) stay, and so does
+ * the shown name in another case (`[[Redis|redis]]`).
+ */
+export function wikilinkText(link: Pick<Wikilink, 'target' | 'label'>, node: NodeNames): string {
+  const written = link.label ?? link.target;
+  const shown = displayTitle(node);
+  // Without a second name the link reads as it was written.
+  if (node.shortTitle === null || titleKey(written) === titleKey(shown)) return written;
+  const isName = [node.title, node.shortTitle].some((n) => titleKey(n) === titleKey(written));
+  return isName ? shown : written;
 }
 
 /**
@@ -107,8 +144,14 @@ const WORD = String.raw`[\p{L}\p{M}\p{N}_]`;
  * (`redis-cli`, `redis.conf` and `Redistribute` aren't mentions of Redis), any
  * case, the longest title first where two overlap, never across a line break.
  * Idempotent: running it again changes nothing.
+ *
+ * `shortTitles` only match as they are written: "CAN" is a bus, "can" a word.
  */
-export function linkMentions(text: string, titles: readonly string[]): string {
+export function linkMentions(
+  text: string,
+  titles: readonly string[],
+  shortTitles: readonly string[] = [],
+): string {
   const byKey = new Map<string, string>();
   for (const t of titles) {
     const title = t.trim();
@@ -116,25 +159,61 @@ export function linkMentions(text: string, titles: readonly string[]): string {
     const key = titleKey(title);
     if (!byKey.has(key) || title === byKey.get(key)) byKey.set(key, title);
   }
-  if (byKey.size === 0) return text;
-  const alternatives = [...byKey.values()]
-    .sort((a, b) => b.length - a.length)
-    .map((t) => escapeRegExp(t).replace(/\s+/g, String.raw`[ \t]+`));
-  const re = new RegExp(
-    `(?<!${WORD}|${WORD}[-.])(?:${alternatives.join('|')})(?!${WORD}|[-.]${WORD})`,
-    'giu',
+  const shorts = new Map<string, string>();
+  for (const t of shortTitles) {
+    const short = t.trim();
+    if (linkableTitle(short)) shorts.set(oneSpaced(short), short);
+  }
+  if (byKey.size + shorts.size === 0) return text;
+  const names = [...new Set([...byKey.values(), ...shorts.values()])].sort(
+    (a, b) => b.length - a.length,
   );
+  const nameOf = (found: string) => shorts.get(oneSpaced(found)) ?? byKey.get(titleKey(found));
+  const matcher = (list: readonly string[], flags: string) =>
+    new RegExp(
+      `(?<!${WORD}|${WORD}[-.])(?:${list
+        .map((t) => escapeRegExp(t).replace(/\s+/g, String.raw`[ \t]+`))
+        .join('|')})(?!${WORD}|[-.]${WORD})`,
+      flags,
+    );
+  const re = matcher(names, 'giu');
   const masked = maskProtected(text);
+
+  // A short name in another case ("can") is no mention, but a shorter name may
+  // start at the same place: the names it begins with, prepared once per name.
+  const shorterNames = new Map<string, RegExp[]>();
+  const shorterAt = (start: number, found: string): string | null => {
+    const key = titleKey(found);
+    let list = shorterNames.get(key);
+    if (list === undefined) {
+      list = names
+        .filter((n) => titleKey(n).length < key.length && key.startsWith(titleKey(n)))
+        .map((n) => matcher([n], 'iuy'));
+      shorterNames.set(key, list);
+    }
+    for (const one of list) {
+      one.lastIndex = start;
+      const hit = one.exec(masked)?.[0];
+      if (hit !== undefined && nameOf(hit) !== undefined) return hit;
+    }
+    return null;
+  };
+
   let out = '';
   let last = 0;
   // Start of the line a match is on, found walking forward (linear overall).
   let lineStart = 0;
   let nextBreak = text.indexOf('\n'); // -1: none left
-  for (const m of masked.matchAll(re)) {
+  for (let m = re.exec(masked); m !== null; m = re.exec(masked)) {
     const start = m.index;
-    const end = start + m[0].length;
-    const title = byKey.get(titleKey(m[0]));
-    if (title === undefined) continue;
+    const found = nameOf(m[0]) === undefined ? shorterAt(start, m[0]) : m[0];
+    const name = found === null ? undefined : nameOf(found);
+    if (found === null || name === undefined) {
+      re.lastIndex = start + 1; // another name may start inside this one
+      continue;
+    }
+    const end = start + found.length;
+    re.lastIndex = end;
     while (nextBreak !== -1 && nextBreak < start) {
       lineStart = nextBreak + 1;
       nextBreak = text.indexOf('\n', lineStart);
@@ -142,8 +221,8 @@ export function linkMentions(text: string, titles: readonly string[]): string {
     // A `|` splits table cells (with or without a leading pipe), so on a line
     // with one outside code and links, only links without a label go there.
     const lineEnd = nextBreak === -1 ? text.length : nextBreak;
-    if (m[0] !== title && masked.slice(lineStart, lineEnd).includes('|')) continue;
-    out += text.slice(last, start) + (m[0] === title ? `[[${title}]]` : `[[${title}|${m[0]}]]`);
+    if (found !== name && masked.slice(lineStart, lineEnd).includes('|')) continue;
+    out += text.slice(last, start) + (found === name ? `[[${name}]]` : `[[${name}|${found}]]`);
     last = end;
   }
   return last === 0 ? text : out + text.slice(last);
@@ -179,7 +258,8 @@ export function renameWikilinks(text: string, oldTitle: string, newTitle: string
   return last === 0 ? text : out + text.slice(last);
 }
 
-const linkableTarget = (title: string) => title !== '' && !/[[\]|\n]/.test(title);
+/** Can this name be the target of a `[[...]]`? */
+export const linkableTarget = (title: string) => title !== '' && !/[[\]|\n]/.test(title);
 
 /**
  * POST /api/nodes/:id/wikilinks: link this node in once it is settled.
@@ -207,7 +287,7 @@ export interface WikilinkPair {
  * does. One per (from, to), in a stable order.
  */
 export function wikilinkPairs(
-  nodes: readonly { id: string; title: string; content: string }[],
+  nodes: readonly (TitledNode & { content: string })[],
 ): WikilinkPair[] {
   const resolve = createWikilinkResolver(nodes);
   const seen = new Set<string>();

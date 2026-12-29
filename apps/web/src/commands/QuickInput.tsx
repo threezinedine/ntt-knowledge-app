@@ -1,3 +1,4 @@
+import { displayTitle, hiddenTitle } from '@km/core';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useGraph } from '../api/queries';
@@ -121,13 +122,30 @@ function QuickInputBox({
         };
       });
     }
-    const nodes = [...(graph.data?.nodes ?? [])].sort((a, b) => a.title.localeCompare(b.title));
-    return fuzzyFilter(nodes, query, (n) => n.title).map(({ item, match }) => ({
-      key: item.id,
-      label: item.title,
-      indices: match.indices,
-      run: () => void navigate(`/nodes/${item.id}`),
-    }));
+    // Both names of a note are searched; its row (once, at its best match)
+    // shows the usual one, and the other beside it when that is what matched.
+    const names = (graph.data?.nodes ?? [])
+      .map((n) => ({ id: n.id, shown: displayTitle(n), other: hiddenTitle(n) }))
+      .sort((a, b) => a.shown.localeCompare(b.shown))
+      .flatMap((n) => [
+        { ...n, name: n.shown },
+        ...(n.other === null || query.trim() === '' ? [] : [{ ...n, name: n.other }]),
+      ]);
+    const seen = new Set<string>();
+    return fuzzyFilter(names, query, (n) => n.name).flatMap(({ item, match }) => {
+      if (seen.has(item.id)) return [];
+      seen.add(item.id);
+      const byOther = item.name !== item.shown;
+      return [
+        {
+          key: item.id,
+          label: item.shown,
+          indices: byOther ? [] : match.indices,
+          ...(byOther ? { description: item.name } : {}),
+          run: () => void navigate(`/nodes/${item.id}`),
+        },
+      ];
+    });
   }, [custom, commandMode, query, available, bindings, graph.data, navigate, t]);
 
   const shown = rows.slice(0, MAX_ROWS);

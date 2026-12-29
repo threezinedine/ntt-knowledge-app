@@ -1,4 +1,5 @@
 import {
+  displayTitle,
   flattenWhys,
   newId,
   parseWhysText,
@@ -107,7 +108,7 @@ export function WhysDialog({ node, onClose }: Props) {
             {t('whys.back')}
           </button>
         )}
-        <h2 id={titleId}>{t('whys.dialog', { title: node.title })}</h2>
+        <h2 id={titleId}>{t('whys.dialog', { title: displayTitle(node) })}</h2>
         <button type="button" className="whys-close" aria-label={t('whys.close')} onClick={close}>
           <CloseIcon />
         </button>

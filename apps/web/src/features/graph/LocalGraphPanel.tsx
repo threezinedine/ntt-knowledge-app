@@ -121,6 +121,8 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
     const summaries = local.data.nodes.map((n) => ({
       id: n.id,
       title: n.title,
+      shortTitle: n.shortTitle,
+      showShort: n.showShort,
       position: null,
     }));
     const graphEdges = local.data.edges;

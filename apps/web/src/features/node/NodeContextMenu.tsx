@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { api, ApiError } from '../../api/client';
-import { keys, useDeleteNode, useTagLink } from '../../api/queries';
+import { keys, useDeleteNode, useGraph, useTagLink, useUpdateNode } from '../../api/queries';
 import { useBindings } from '../../commands/keybindingStore';
 import { openQuickPick } from '../../commands/quickInputStore';
 import { ContextMenu, type MenuItem } from '../../components/ContextMenu';
@@ -14,6 +14,7 @@ import { NEW_NODE_STATE } from './navState';
 
 export interface MenuNode {
   id: string;
+  /** The name it shows. */
   title: string;
 }
 
@@ -49,6 +50,8 @@ export function useNodeContextMenu(): {
   const index = useTagIndex();
   const link = useTagLink('nodes');
   const deleteNode = useDeleteNode();
+  const updateNode = useUpdateNode();
+  const graphNodes = useGraph().data?.nodes;
   const bindings = useBindings();
   const readOnly = useReadOnly();
   const [menu, setMenu] = useState<{ node: MenuNode; x: number; y: number } | null>(null);
@@ -106,6 +109,31 @@ export function useNodeContextMenu(): {
   // Read-only (phone app): only the items that change nothing.
   const items = (node: MenuNode): MenuItem[] =>
     allItems(node).filter((i) => !readOnly || READ_ONLY_ITEMS.has(i.id));
+  /** Switches between the note's two names; only for a note that has two. */
+  const nameItems = (id: string): MenuItem[] => {
+    const names = graphNodes?.find((n) => n.id === id);
+    if (!names || names.shortTitle === null) return [];
+    const showShort = !names.showShort;
+    return [
+      {
+        id: 'toggle-name',
+        label: t('nodeMenu.showName', {
+          name: showShort ? names.shortTitle : names.title,
+        }),
+        keys: bindings.get('km.node.toggleShortName')?.[0],
+        onSelect: () => {
+          updateNode.mutate(
+            { id, patch: { showShort } },
+            {
+              onError: (err) => {
+                showToast(errorText(err));
+              },
+            },
+          );
+        },
+      },
+    ];
+  };
   const allItems = (node: MenuNode): MenuItem[] => [
     {
       id: 'open',
@@ -119,6 +147,7 @@ export function useNodeContextMenu(): {
       // The node page opens with the title selected (as for a new node).
       onSelect: () => void navigate(`/nodes/${node.id}`, { state: NEW_NODE_STATE }),
     },
+    ...nameItems(node.id),
     {
       id: 'tags',
       label: t('nodeMenu.tags'),

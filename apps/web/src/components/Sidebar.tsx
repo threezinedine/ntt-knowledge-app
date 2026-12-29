@@ -1,3 +1,4 @@
+import { displayTitle } from '@km/core';
 import { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useCreateNode, useNodeList } from '../api/queries';
@@ -122,13 +123,13 @@ export function NodeListPane() {
               const keyboard = e.clientX === 0 && e.clientY === 0;
               const rect = e.currentTarget.getBoundingClientRect();
               nodeMenu.open(
-                node,
+                { id: node.id, title: displayTitle(node) },
                 keyboard ? rect.left + 12 : e.clientX,
                 keyboard ? rect.bottom : e.clientY,
               );
             }}
           >
-            <span className="node-title">{node.title}</span>
+            <span className="node-title">{displayTitle(node)}</span>
             {node.snippet && (
               <span className="node-snippet">
                 {node.snippet.before}

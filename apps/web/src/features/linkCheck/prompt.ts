@@ -1,4 +1,4 @@
-import type { Edge, LocalGraph } from '@km/core';
+import { fullName, type Edge, type LocalGraph } from '@km/core';
 import type { PromptLanguage } from '../ai/copyPrompt';
 
 /**
@@ -109,14 +109,14 @@ export function buildLinkCheckPrompt(
 ): string {
   const x = TEXT[lang];
   const { noteLabel, linkLabel } = labelGraph(graph);
-  const title = new Map(graph.nodes.map((n) => [n.id, n.title]));
+  const title = new Map(graph.nodes.map((n) => [n.id, fullName(n)]));
   const ref = (id: string) => `[${noteLabel.get(id) ?? '?'}] ${title.get(id) ?? '?'}`;
   const root = graph.nodes[0];
   const lines: string[] = [
     x.intro,
     '',
     x.scope,
-    x.scopeLine(root?.title ?? '', graph.depth),
+    x.scopeLine(root ? fullName(root) : '', graph.depth),
     x.counts(graph.nodes.length, graph.edges.length),
     '',
     x.notes,
@@ -134,9 +134,9 @@ export function buildLinkCheckPrompt(
     }
     for (const b of graph.boundary) {
       if (b.edge.fromId === node.id)
-        outLines.push(`- -[${b.edge.name}]-> ${b.outside.title} (${x.outside})`);
+        outLines.push(`- -[${b.edge.name}]-> ${fullName(b.outside)} (${x.outside})`);
       if (b.edge.toId === node.id)
-        inLines.push(`- ${b.outside.title} -[${b.edge.name}]-> (${x.outside})`);
+        inLines.push(`- ${fullName(b.outside)} -[${b.edge.name}]-> (${x.outside})`);
     }
     const tags = tagPaths(node.tagIds);
     lines.push(

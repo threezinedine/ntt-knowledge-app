@@ -1,4 +1,4 @@
-import type { ReviewCard, ReviewResult } from '@km/core';
+import { displayTitle, type ReviewCard, type ReviewResult } from '@km/core';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAnswerReview, useCreateEdge, useReview } from '../../api/queries';
@@ -9,7 +9,9 @@ import type { NodePageState } from '../whys/openWhys';
 
 /** What a card is about, for its buttons' names ("Done: Pipelines"). */
 function cardName(card: ReviewCard): string {
-  return card.kind === 'dig' ? card.node.title : `${card.node.title} ↔ ${card.other.title}`;
+  return card.kind === 'dig'
+    ? displayTitle(card.node)
+    : `${displayTitle(card.node)} ↔ ${displayTitle(card.other)}`;
 }
 
 const cardKey = (card: ReviewCard) =>
@@ -113,7 +115,7 @@ export function ReviewPage() {
                 <>
                   <span className="review-kind">{t('review.dig')}</span>
                   <Link className="review-title" to={`/nodes/${card.node.id}`}>
-                    {card.node.title}
+                    {displayTitle(card.node)}
                   </Link>
                   <span className="muted review-detail">
                     {t('review.digDetail', {
@@ -126,9 +128,9 @@ export function ReviewPage() {
                 <>
                   <span className="review-kind">{t('review.link')}</span>
                   <span className="review-title">
-                    <Link to={`/nodes/${card.node.id}`}>{card.node.title}</Link>
+                    <Link to={`/nodes/${card.node.id}`}>{displayTitle(card.node)}</Link>
                     <span aria-hidden="true"> ↔ </span>
-                    <Link to={`/nodes/${card.other.id}`}>{card.other.title}</Link>
+                    <Link to={`/nodes/${card.other.id}`}>{displayTitle(card.other)}</Link>
                   </span>
                   <span className="muted review-detail">{t('review.linkDetail')}</span>
                 </>
@@ -188,8 +190,8 @@ export function ReviewPage() {
       {more > 0 && <p className="muted">{t('review.more', { count: more })}</p>}
       {linking && (
         <RelationDialog
-          sourceTitle={linking.card.node.title}
-          targetTitle={linking.card.other.title}
+          sourceTitle={displayTitle(linking.card.node)}
+          targetTitle={displayTitle(linking.card.other)}
           pending={createEdge.isPending}
           error={createEdge.isError ? errorText(createEdge.error) : null}
           onCancel={closeLinking}

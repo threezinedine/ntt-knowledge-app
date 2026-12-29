@@ -3,15 +3,17 @@ import { draftToPatch } from './nodeDraft';
 
 describe('draftToPatch', () => {
   it('sends every field when all are valid (trimmed by schema)', () => {
-    expect(draftToPatch({ title: ' T ', content: 'c' })).toEqual({
+    expect(draftToPatch({ title: ' T ', shortTitle: ' s ', content: 'c' })).toEqual({
       title: 'T',
+      shortTitle: 's',
       content: 'c',
     });
   });
 
   it('still saves content when the title is blank', () => {
-    expect(draftToPatch({ title: '   ', content: 'keep me' })).toEqual({
+    expect(draftToPatch({ title: '   ', shortTitle: ' ', content: 'keep me' })).toEqual({
       content: 'keep me',
+      shortTitle: null, // blank: no short name
     });
   });
 });

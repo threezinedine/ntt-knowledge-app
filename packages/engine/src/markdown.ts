@@ -94,6 +94,8 @@ export function renderMarkdownExport(input: ExportInput): ExportFile[] {
       '---',
       `id: ${str(node.id)}`,
       `title: ${str(node.title)}`,
+      // Obsidian's name for it: [[ISA]] finds the file there too.
+      ...(node.shortTitle === null ? [] : [`aliases: [${str(node.shortTitle)}]`]),
       `created: ${str(iso(node.createdAt))}`,
       `updated: ${str(iso(node.updatedAt))}`,
       `tags: [${tags.map(str).join(', ')}]`,

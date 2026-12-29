@@ -1,4 +1,10 @@
-import type { GraphNode, NodeEdges, WhySession } from '@km/core';
+import {
+  fullName,
+  type GraphNode,
+  type NodeEdges,
+  type NodeNames,
+  type WhySession,
+} from '@km/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { keys } from '../../api/queries';
@@ -14,11 +20,11 @@ export const usePromptLanguage = () => usePromptLanguageFor('km.whys.promptLangu
 
 /** API order is newest first; the prompt tells the story oldest first. */
 export function promptInput(
-  node: Pick<GraphNode, 'title' | 'content'>,
+  node: NodeNames & Pick<GraphNode, 'content'>,
   edges: NodeEdges | undefined,
   sessions: readonly WhySession[],
 ): PromptInput {
-  return { title: node.title, content: node.content, edges, sessions: [...sessions].reverse() };
+  return { title: fullName(node), content: node.content, edges, sessions: [...sessions].reverse() };
 }
 
 /**

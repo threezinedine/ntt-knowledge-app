@@ -1,3 +1,4 @@
+import { displayTitle } from '@km/core';
 import type { Edge, NodeSummary, Position, WikilinkPair } from '@km/core';
 import { MarkerType, type Edge as FlowEdge, type Node as FlowNode } from '@xyflow/react';
 import {
@@ -118,7 +119,7 @@ export function toFlowNodes(
     const dragging = prev?.dragging === true;
     const stay = prev !== undefined && (dragging || keepPositions);
     const data: KmNodeData = {
-      label: node.title,
+      label: displayTitle(node),
       radius: radiusForDegree(degree.get(node.id) ?? 0, range, sizes),
       links: degree.get(node.id) ?? 0,
       color: tagColors?.colors.get(node.id) ?? DEFAULT_NODE_COLOR,

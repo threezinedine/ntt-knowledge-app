@@ -46,7 +46,7 @@ describe('local graph API', () => {
     expect(names(res.body.edges)).toEqual(['TARGETS', 'USES']);
     // Cache -PART_OF-> Memory leaves the scope: context only, with Memory's title.
     expect(res.body.boundary.map((b) => [b.edge.name, b.outside])).toEqual([
-      ['PART_OF', { id: id('Memory'), title: 'Memory' }],
+      ['PART_OF', { id: id('Memory'), title: 'Memory', shortTitle: null, showShort: false }],
     ]);
   });
 

@@ -1,3 +1,4 @@
+import { displayTitle } from '@km/core';
 import type {
   CreateEdgeData,
   Edge,
@@ -15,7 +16,7 @@ import {
   sameJson,
   type RepoContext,
 } from './context.js';
-import type { NodeRepository } from './nodeRepository.js';
+import { toNames, type NodeRepository } from './nodeRepository.js';
 
 interface EdgeRow {
   id: string;
@@ -30,6 +31,7 @@ interface EdgeRow {
 interface EdgeNeighborRow extends EdgeRow {
   n_id: string;
   n_title: string;
+  n_props: string;
   n_pos_x: number | null;
   n_pos_y: number | null;
 }
@@ -48,17 +50,30 @@ const toEdgeWithNeighbor = (row: EdgeNeighborRow): EdgeWithNeighbor => ({
   edge: toEdge(row),
   neighbor: {
     id: row.n_id,
-    title: row.n_title,
+    ...toNames({ title: row.n_title, props: row.n_props }),
     position:
       row.n_pos_x === null || row.n_pos_y === null ? null : { x: row.n_pos_x, y: row.n_pos_y },
   },
 });
 
+/** By relation (as the query sorts them), then by the name the neighbour shows. */
+const withNeighbors = (rows: unknown[]): EdgeWithNeighbor[] =>
+  (rows as EdgeNeighborRow[])
+    .map(toEdgeWithNeighbor)
+    .sort((a, b) =>
+      a.edge.name === b.edge.name
+        ? displayTitle(a.neighbor).localeCompare(displayTitle(b.neighbor))
+        : a.edge.name < b.edge.name
+          ? -1
+          : 1,
+    );
+
 const EDGE_COLUMNS = 'id, from_id, to_id, name, props, created_at, updated_at';
 const E_COLUMNS = EDGE_COLUMNS.split(', ')
   .map((c) => `e.${c}`)
   .join(', ');
-const NEIGHBOR_COLUMNS = 'n.id AS n_id, n.title AS n_title, l.pos_x AS n_pos_x, l.pos_y AS n_pos_y';
+const NEIGHBOR_COLUMNS =
+  'n.id AS n_id, n.title AS n_title, n.props AS n_props, l.pos_x AS n_pos_x, l.pos_y AS n_pos_y';
 
 export type EdgeRepository = ReturnType<typeof createEdgeRepository>;
 
@@ -77,14 +92,14 @@ export function createEdgeRepository(
        FROM edges e JOIN nodes n ON n.id = e.to_id AND n.deleted_at IS NULL
        LEFT JOIN node_layouts l ON l.node_id = n.id
       WHERE e.from_id = ? AND e.deleted_at IS NULL
-      ORDER BY e.name, n.title`,
+      ORDER BY e.name, e.id`,
   );
   const selectIncoming = db.prepare(
     `SELECT ${E_COLUMNS}, ${NEIGHBOR_COLUMNS}
        FROM edges e JOIN nodes n ON n.id = e.from_id AND n.deleted_at IS NULL
        LEFT JOIN node_layouts l ON l.node_id = n.id
       WHERE e.to_id = ? AND e.deleted_at IS NULL
-      ORDER BY e.name, n.title`,
+      ORDER BY e.name, e.id`,
   );
   const selectNames = db.prepare(
     'SELECT DISTINCT name FROM edges WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE',
@@ -123,12 +138,8 @@ export function createEdgeRepository(
 
     forNode(nodeId: string): NodeEdges {
       return {
-        outgoing: (selectOutgoing.all(nodeId) as unknown as EdgeNeighborRow[]).map(
-          toEdgeWithNeighbor,
-        ),
-        incoming: (selectIncoming.all(nodeId) as unknown as EdgeNeighborRow[]).map(
-          toEdgeWithNeighbor,
-        ),
+        outgoing: withNeighbors(selectOutgoing.all(nodeId)),
+        incoming: withNeighbors(selectIncoming.all(nodeId)),
       };
     },
 

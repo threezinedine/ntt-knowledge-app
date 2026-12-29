@@ -23,6 +23,8 @@ afterEach(() => {
 const nodeData = (title: string): CreateNodeData => ({
   title,
   content: '',
+  shortTitle: null,
+  showShort: false,
   props: {},
   position: null,
   tagIds: [],

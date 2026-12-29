@@ -1,4 +1,4 @@
-import { relationNameSchema, type EdgeWithNeighbor } from '@km/core';
+import { displayTitle, relationNameSchema, type EdgeWithNeighbor } from '@km/core';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
 import {
@@ -89,7 +89,7 @@ function EdgeList(props: {
           {props.items.map(({ edge, neighbor }) => (
             <li key={edge.id}>
               {props.direction === 'incoming' && (
-                <Link to={`/nodes/${neighbor.id}`}>{neighbor.title}</Link>
+                <Link to={`/nodes/${neighbor.id}`}>{displayTitle(neighbor)}</Link>
               )}
               {editingId === edge.id ? (
                 <span className="relation">
@@ -111,7 +111,10 @@ function EdgeList(props: {
                 <button
                   type="button"
                   className="relation relation-button"
-                  aria-label={t('links.rename', { relation: edge.name, node: neighbor.title })}
+                  aria-label={t('links.rename', {
+                    relation: edge.name,
+                    node: displayTitle(neighbor),
+                  })}
                   {...tooltip(t('cmd.renameLink'))}
                   ref={(el) => {
                     if (el) buttons.current.set(edge.id, el);
@@ -125,12 +128,15 @@ function EdgeList(props: {
                 </button>
               )}
               {props.direction === 'outgoing' && (
-                <Link to={`/nodes/${neighbor.id}`}>{neighbor.title}</Link>
+                <Link to={`/nodes/${neighbor.id}`}>{displayTitle(neighbor)}</Link>
               )}
               <button
                 type="button"
                 className="icon danger subtle"
-                aria-label={t('links.remove', { relation: edge.name, node: neighbor.title })}
+                aria-label={t('links.remove', {
+                  relation: edge.name,
+                  node: displayTitle(neighbor),
+                })}
                 onClick={() => {
                   props.onDelete(edge.id);
                 }}
@@ -178,7 +184,7 @@ function AddEdgeForm({ nodeId }: { nodeId: string }) {
   };
 
   const candidates = [...(graph.data?.nodes ?? [])].sort((a, b) =>
-    a.title.localeCompare(b.title, locale),
+    displayTitle(a).localeCompare(displayTitle(b), locale),
   );
 
   return (
@@ -218,7 +224,7 @@ function AddEdgeForm({ nodeId }: { nodeId: string }) {
         <option value="">{t('links.selectNode')}</option>
         {candidates.map((n) => (
           <option key={n.id} value={n.id}>
-            {n.id === nodeId ? t('links.self', { title: n.title }) : n.title}
+            {n.id === nodeId ? t('links.self', { title: displayTitle(n) }) : displayTitle(n)}
           </option>
         ))}
       </select>

@@ -25,6 +25,8 @@ afterEach(() => {
 const nodeData = (title: string, extra: Partial<CreateNodeData> = {}): CreateNodeData => ({
   title,
   content: '',
+  shortTitle: null,
+  showShort: false,
   props: {},
   position: null,
   tagIds: [],

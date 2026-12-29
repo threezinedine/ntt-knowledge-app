@@ -13,6 +13,8 @@ import {
 const summary = (id: string, position: NodeSummary['position'] = null): NodeSummary => ({
   id,
   title: id.toUpperCase(),
+  shortTitle: null,
+  showShort: false,
   position,
 });
 

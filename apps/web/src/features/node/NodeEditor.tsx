@@ -1,4 +1,4 @@
-import { nodeTitleSchema, type GraphNode } from '@km/core';
+import { NODE_SHORT_TITLE_MAX, nodeTitleSchema, type GraphNode } from '@km/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useSyncWikilinks, useUpdateNode } from '../../api/queries';
@@ -6,6 +6,7 @@ import { useCommandHandler } from '../../commands/registry';
 import { useCommandTooltip } from '../../commands/useCommandTooltip';
 import { useAutosave } from '../../hooks/useAutosave';
 import { isCoarsePointer } from '../../hooks/pointer';
+import { showToast } from '../../components/toast';
 import { useI18n } from '../../i18n/context';
 import { JumpHint } from './JumpHint';
 import { KeyboardIndicator } from './KeyboardIndicator';
@@ -24,6 +25,7 @@ import { setVimMode, useVimMode } from '../../settings/vimSetting';
 export function NodeEditor({ node }: { node: GraphNode }) {
   const [draft, setDraft] = useState<Draft>({
     title: node.title,
+    shortTitle: node.shortTitle ?? '',
     content: node.content,
   });
   const { mutateAsync: updateNode } = useUpdateNode();
@@ -32,7 +34,7 @@ export function NodeEditor({ node }: { node: GraphNode }) {
     [node.id, updateNode],
   );
   const autosave = useAutosave(save);
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
 
   // [[Wikilinks]]: once the user leaves a node they edited (not while typing,
   // so half-typed words and titles never get linked), link its mentions and,
@@ -127,11 +129,34 @@ export function NodeEditor({ node }: { node: GraphNode }) {
     void navigate(location, { replace: true, state: null });
   }, [isNew, location, navigate]);
 
+  // Not part of the draft: the graph's menu can change it while this page is open.
+  const hasShort = draft.shortTitle.trim() !== '';
+  const toggling = useRef(false); // a second press would read the old value
+  const toggleShort = () => {
+    if (toggling.current) return;
+    toggling.current = true;
+    updateNode({ id: node.id, patch: { showShort: !node.showShort } })
+      .catch((error: unknown) => {
+        showToast(errorText(error));
+      })
+      .finally(() => {
+        toggling.current = false;
+      });
+  };
+  useCommandHandler('km.node.toggleShortName', toggleShort, hasShort);
+  const shortTip = useCommandTooltip('km.node.toggleShortName');
+
   const titleValid = nodeTitleSchema.safeParse(draft.title).success;
 
   const change = (patch: Partial<Draft>) => {
     const next = { ...draft, ...patch };
-    if (next.title !== draft.title || next.content !== draft.content) edited.current = true;
+    if (
+      next.title !== draft.title ||
+      next.shortTitle !== draft.shortTitle ||
+      next.content !== draft.content
+    ) {
+      edited.current = true;
+    }
     setDraft(next);
     autosave.update(next); // invalid fields are dropped per-field in draftToPatch
   };
@@ -172,6 +197,34 @@ export function NodeEditor({ node }: { node: GraphNode }) {
         <span className={`save-status ${autosave.status}`} data-testid="save-status">
           {t(`editor.status.${autosave.status}`)}
         </span>
+      </div>
+      <div className="short-title-row">
+        <input
+          className="short-title-input"
+          aria-label={t('editor.shortTitle')}
+          placeholder={t('editor.shortTitlePlaceholder')}
+          maxLength={NODE_SHORT_TITLE_MAX}
+          value={draft.shortTitle}
+          onChange={(e) => {
+            change({ shortTitle: e.target.value });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              focusContent();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="subtle small short-toggle"
+          aria-pressed={hasShort && node.showShort}
+          disabled={!hasShort}
+          {...shortTip}
+          onClick={toggleShort}
+        >
+          {t('editor.showShort')}
+        </button>
       </div>
       <JumpHint vim={vim} />
       {!titleValid && <p className="error">{t('editor.titleInvalid')}</p>}

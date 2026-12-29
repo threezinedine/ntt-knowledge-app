@@ -7,6 +7,8 @@ describe('createNodeInputSchema', () => {
   it('applies defaults and trims the title', () => {
     expect(createNodeInputSchema.parse({ title: '  Hello  ' })).toEqual({
       title: 'Hello',
+      shortTitle: null,
+      showShort: false,
       content: '',
       props: {},
       position: null,
