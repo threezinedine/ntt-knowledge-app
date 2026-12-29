@@ -145,6 +145,14 @@ export const COMMANDS = [
     when: 'cmdWhen.node',
   },
   {
+    id: 'km.node.focusShortName',
+    title: 'cmd.focusShortName',
+    category: 'cmdCategory.node',
+    keys: ['Alt+Shift+S'],
+    macKeys: ['Ctrl+Alt+Shift+S'],
+    when: 'cmdWhen.node',
+  },
+  {
     id: 'km.node.toggleShortName',
     title: 'cmd.toggleShortName',
     category: 'cmdCategory.node',

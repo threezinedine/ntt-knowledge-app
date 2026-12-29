@@ -76,7 +76,7 @@ Links are directed and named: _from_ → **relation** → _to_. The relation is 
 
 A note can have a second, short name under its title: _Instruction Set Architecture_ and
 `ISA`. Only one is shown at a time, in the graph, the lists and wikilinks alike; each note
-remembers which. Switch it with **Show short name** on the note's page (`Alt+S`) or from
+remembers which. `Alt+Shift+S` jumps to the short name. Switch the name shown with **Show short name** on the note's page (`Alt+S`) or from
 the note's right-click menu. The choice syncs with the note. Search, **Go to Note** and
 wikilinks find the note by either name.
 

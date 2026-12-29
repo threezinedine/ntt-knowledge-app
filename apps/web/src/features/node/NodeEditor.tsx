@@ -132,6 +132,11 @@ export function NodeEditor({ node }: { node: GraphNode }) {
   // Not part of the draft: the graph's menu can change it while this page is open.
   const hasShort = draft.shortTitle.trim() !== '';
   const shortId = useId();
+  const shortRef = useRef<HTMLInputElement>(null);
+  useCommandHandler('km.node.focusShortName', () => {
+    shortRef.current?.focus();
+    shortRef.current?.select();
+  });
   const toggling = useRef(false); // a second press would read the old value
   const toggleShort = () => {
     if (toggling.current) return;
@@ -202,6 +207,7 @@ export function NodeEditor({ node }: { node: GraphNode }) {
       <div className="short-title-row">
         <label htmlFor={shortId}>{t('editor.shortTitle')}</label>
         <input
+          ref={shortRef}
           id={shortId}
           className="short-title-input"
           placeholder={t('editor.shortTitlePlaceholder')}

@@ -47,6 +47,33 @@ test.describe('full and short names', () => {
     await expect(dot(page, 'ISA')).toBeVisible();
   });
 
+  test('from the keyboard: jump to the short name, switch, go on to the content', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Hardware keyboard.');
+    const isa = await api.createNode({ title: FULL });
+    await page.goto(`/nodes/${isa.id}`);
+    await expect(page.getByTestId('jump-hint')).toContainText('Alt+Shift+S short name');
+    await expect(page.getByTestId('jump-hint')).toContainText('Alt+S full ↔ short');
+    await expect(page.locator('.cm-content')).toBeFocused();
+    await page.keyboard.press('Alt+Shift+S');
+    const field = page.getByRole('textbox', { name: 'Short name' });
+    await expect(field).toBeFocused();
+    await page.keyboard.type('ISA');
+    // Without leaving the field, there and back.
+    const toggle = page.getByRole('button', { name: 'Show short name' });
+    await page.keyboard.press('Alt+S');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(listItem(page, 'ISA')).toBeVisible();
+    await page.keyboard.press('Alt+S');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(field).toHaveValue('ISA');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.cm-content')).toBeFocused();
+  });
+
   test('the right-click menu switches the name, on the graph too', async ({
     page,
     api,
