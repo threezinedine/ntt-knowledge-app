@@ -7,6 +7,7 @@ import { ShortcutsPage } from './commands/ShortcutsPage';
 import { TooltipLayer } from './commands/TooltipLayer';
 import { useCommandTooltip } from './commands/useCommandTooltip';
 import { readJson, writeJson } from './commands/storage';
+import { UndoCommand } from './features/undo/useUndo';
 import { NewNodeCommand, NodeListPane, Sidebar, SIDEBAR_SEARCH_ID } from './components/Sidebar';
 import {
   GraphIcon,
@@ -254,6 +255,7 @@ export function App() {
         </Routes>
       </main>
       <NewNodeCommand />
+      <UndoCommand />
       <QuickInput />
       <TooltipLayer />
       <Toast />

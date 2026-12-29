@@ -54,7 +54,10 @@ A note (node) has a **title**, **markdown content**, **tags**, **links** and opt
   input methods (Telex/VNI) that turn vim commands into letters.
 - **Quick focus**: `Alt+K` jumps to the title and `Alt+J` to the content; `Enter` in the
   title moves to the content.
-- Deleting a note asks first and also removes its links.
+- Deleting a note asks first and also removes its links. **Undo** brings it back with
+  its links, tags and 5 Whys: press the button in the message that appears, or
+  `Alt+Shift+Z`, which takes back your latest deletes and link moves one by one (notes, links and tags)
+  until the page is reloaded.
 
 ## Links
 
@@ -69,6 +72,8 @@ Links are directed and named: _from_ → **relation** → _to_. The relation is 
   to 1, 2 or 3 links away (its own depth setting, remembered on the device). It arranges
   itself; click a dot to open that note. The panel folds away.
 - Rename a link in place (double-click it on the graph, or use its menu), or delete it.
+- Move a link to another note: on the graph, point at the link, then drag the round grip at
+  either end onto another dot. Let go anywhere else and the link goes back; undo works here too.
 - Two notes can have several links between them, in either direction, and a note can
   link to itself. Each one is drawn separately.
 
@@ -134,7 +139,13 @@ The home screen shows all notes as dots on a 2D canvas.
 - Double-click a dot to open the note, or press `Enter` on a dot (`Tab` moves through
   them) or with one dot selected. On the phone app a single tap opens it. Right-click a
   dot for _Open, Rename, Tags, Reveal in Graph, Copy Title, Copy Link, Delete_.
-  Right-click a link for _Rename, Open either end, Delete_.
+  Right-click a link for _Rename, Open either end, Delete_; a dashed wikilink for _Open
+  either end, Create a Link_; the empty canvas for _New Node Here, Fit Graph to Screen,
+  Graph Settings_. The local graph on a note's page has the dot and link menus too.
+- `Delete` or `Backspace` removes the selected link. With dots selected it asks first, then
+  deletes the dots; right-click a selection of several dots to do the same.
+- **Centre dots stand out**: the best-linked notes get a ring and a glow. Choose how many
+  in the graph settings (5 at first, 0 for none).
 - **The view is kept**: coming back to the graph (from a note, say) shows it zoomed and
   panned as you left it. Only the view is kept: with automatic arranging on, the dots
   may still have moved.

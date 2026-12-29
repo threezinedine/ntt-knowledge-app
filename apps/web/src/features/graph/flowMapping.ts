@@ -18,6 +18,8 @@ export interface KmNodeData extends Record<string, unknown> {
   /** How many links touch it (a self-loop counts twice), for its accessible name. */
   links: number;
   color: string;
+  /** One of the best-linked dots: drawn so it stands out. */
+  hub?: boolean;
   /** Its tags' colours as slices (a CSS image), when it has several. */
   slices?: string;
 }
@@ -64,11 +66,28 @@ export function toWikilinkEdges(
   return out;
 }
 
+/** The `count` best-linked dots (ties by id). One link alone doesn't make a centre. */
+export function pickHubs(
+  ids: readonly string[],
+  degree: ReadonlyMap<string, number>,
+  count: number,
+): ReadonlySet<string> {
+  const links = (id: string) => degree.get(id) ?? 0;
+  return new Set(
+    ids
+      .filter((id) => links(id) > 1)
+      .sort((a, b) => links(b) - links(a) || (a < b ? -1 : 1))
+      .slice(0, count),
+  );
+}
+
 const GRID_COLUMNS = 6;
 const GRID_GAP_X = 160;
 const GRID_GAP_Y = 120;
 /** The arrow head's colour: React Flow puts it in the marker's inline style, where var() works. */
 export const EDGE_COLOR = 'var(--graph-line)';
+/** How far a highlighted dot's ring reaches past its rim (styles.css .km-node--hub). */
+export const HUB_RING = 6;
 /** Arrow head size in px (about what 14 stroke-widths of the default 1.2px line were). */
 export const ARROW_SIZE = 17;
 
@@ -108,10 +127,17 @@ export function toFlowNodes(
    * focusable node wrapper.
    */
   ariaLabelOf?: (data: KmNodeData) => string,
+  /** How many of the best-linked dots stand out. */
+  hubCount = 0,
 ): KmFlowNode[] {
   const prevById = new Map(previous.map((n) => [n.id, n]));
   const degree = degrees(edges);
   const range = degreeRange(degree);
+  const hubs = pickHubs(
+    nodes.map((n) => n.id),
+    degree,
+    hubCount,
+  );
   let unplaced = 0;
   return nodes.map((node): KmFlowNode => {
     const prev = prevById.get(node.id);
@@ -125,6 +151,7 @@ export function toFlowNodes(
       radius: radiusForDegree(degree.get(node.id) ?? 0, range, sizes),
       links: degree.get(node.id) ?? 0,
       color: colors[0] ?? DEFAULT_NODE_COLOR,
+      ...(hubs.has(node.id) ? { hub: true } : {}),
       ...(sliced === null ? {} : { slices: sliced }),
     };
     return {

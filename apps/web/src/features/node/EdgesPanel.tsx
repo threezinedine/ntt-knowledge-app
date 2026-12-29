@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Link } from 'react-router';
 import {
   useCreateEdge,
-  useDeleteEdge,
   useGraph,
   useNodeEdges,
   useRelationNames,
@@ -12,15 +11,20 @@ import {
 import { useCommandHandler } from '../../commands/registry';
 import { tooltip, useCommandTooltip } from '../../commands/useCommandTooltip';
 import { useI18n } from '../../i18n/context';
+import { useDeleteLinks } from '../undo/useUndo';
 import { EdgeNameEditor } from '../graph/EdgeNameEditor';
 
 type Direction = 'outgoing' | 'incoming';
 
 export function EdgesPanel({ nodeId }: { nodeId: string }) {
   const edges = useNodeEdges(nodeId);
-  const deleteEdge = useDeleteEdge();
+  const { deleteLinks, error: deleteError } = useDeleteLinks();
   const updateEdge = useUpdateEdge();
   const { t, errorText } = useI18n();
+  const removeLink = (id: string) => {
+    const all = [...(edges.data?.outgoing ?? []), ...(edges.data?.incoming ?? [])];
+    deleteLinks([{ id, name: all.find((x) => x.edge.id === id)?.edge.name ?? '' }]);
+  };
   const rename = (id: string, name: string) => {
     updateEdge.mutate({ id, patch: { name } });
   };
@@ -37,7 +41,7 @@ export function EdgesPanel({ nodeId }: { nodeId: string }) {
             direction="outgoing"
             onRename={rename}
             onDelete={(id) => {
-              deleteEdge.mutate(id);
+              removeLink(id);
             }}
           />
           <EdgeList
@@ -46,12 +50,12 @@ export function EdgesPanel({ nodeId }: { nodeId: string }) {
             direction="incoming"
             onRename={rename}
             onDelete={(id) => {
-              deleteEdge.mutate(id);
+              removeLink(id);
             }}
           />
         </>
       )}
-      {deleteEdge.isError && <p className="error">{errorText(deleteEdge.error)}</p>}
+      {deleteError && <p className="error">{errorText(deleteError)}</p>}
       {updateEdge.isError && <p className="error">{errorText(updateEdge.error)}</p>}
       <AddEdgeForm nodeId={nodeId} />
     </section>

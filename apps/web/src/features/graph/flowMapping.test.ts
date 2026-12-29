@@ -5,6 +5,7 @@ import {
   edgeLanes,
   fallbackPosition,
   toFlowEdges,
+  pickHubs,
   toFlowNodes,
   toWikilinkEdges,
   type KmFlowNode,
@@ -196,5 +197,20 @@ describe('toWikilinkEdges', () => {
       on,
     );
     expect(lines.map((l) => [l.source, l.target])).toEqual([['b', 'c']]);
+  });
+});
+
+describe('pickHubs', () => {
+  it('takes the best-linked dots, never one with a single link', () => {
+    const degree = new Map([
+      ['a', 1],
+      ['b', 4],
+      ['c', 2],
+      ['d', 2],
+    ]);
+    const ids = ['d', 'c', 'b', 'a', 'none'];
+    expect([...pickHubs(ids, degree, 2)]).toEqual(['b', 'c']);
+    expect([...pickHubs(ids, degree, 9)]).toEqual(['b', 'c', 'd']);
+    expect(pickHubs(ids, degree, 0).size).toBe(0);
   });
 });

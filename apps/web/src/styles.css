@@ -1177,6 +1177,18 @@ button.subtle.panel-toggle {
     radial-gradient(circle at 50% 50%, rgb(0 0 0 / 0%) 52%, rgb(0 0 0 / 38%) 100%),
     var(--node-slices, none);
 }
+/* The dot's wrapper is a square whose corners would cover the ends of links. */
+.react-flow__node-circle {
+  border-radius: 50%;
+}
+.km-node--hub {
+  /* One of the best-linked dots (graph settings): a ring and a glow in its own colour. */
+  --node-ring: 0 0 0 3px var(--graph-bg), 0 0 0 6px var(--node-color);
+  --node-glow: 0 0 26px 6px var(--node-color);
+}
+.km-node--hub .km-node-label {
+  font-weight: 700;
+}
 .km-node--active {
   --node-slices: none !important; /* over the inline style: hovered is one colour */
   background-color: var(--graph-accent);
@@ -1260,6 +1272,25 @@ button.subtle.panel-toggle {
     stroke var(--dur-fast) var(--ease-out),
     opacity var(--dur-fast) var(--ease-out);
 }
+/* The ends of a link, to drag onto another dot: shown on the hovered or selected link.
+   The wide transparent stroke (set per link) is part of the grip, so it's easy to grab. */
+.km-edge-grip {
+  fill: var(--graph-accent);
+  stroke: transparent;
+  opacity: 0;
+  pointer-events: all;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.react-flow__edge:hover .km-edge-grip,
+.react-flow__edge.selected .km-edge-grip,
+.km-edge-grip.is-dragging {
+  opacity: 1;
+}
+.km-edge-grip.is-dragging {
+  cursor: grabbing;
+}
 /* Only the active link glows (a filter on every line would cost every frame). */
 .react-flow__edge-path.km-edge--active,
 .react-flow__edge-path.km-edge.is-selected {
@@ -1270,7 +1301,7 @@ button.subtle.panel-toggle {
 .react-flow__edge-path.km-edge--dim {
   opacity: 0.15;
 }
-/* [[Wikilinks]]: drawn only, apart from real links (dashed, faint, no clicks). */
+/* [[Wikilinks]]: drawn only, apart from real links (dashed, faint, right-click only). */
 .react-flow__edge-path.km-wikilink {
   stroke: var(--graph-line);
   stroke-width: var(--edge-width, 1.2px);
@@ -1281,9 +1312,6 @@ button.subtle.panel-toggle {
 }
 .react-flow__edge-path.km-wikilink--dim {
   opacity: 0.1;
-}
-.react-flow__edge:has(.km-wikilink) {
-  pointer-events: none;
 }
 .react-flow__edge-text {
   font-family: var(--mono);
@@ -2124,6 +2152,17 @@ kbd {
   padding: 6px 14px;
   border-radius: var(--r-pill);
   font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toast-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 3px 10px;
+  font-size: 12px;
 }
 .field-exp {
   grid-area: exp;

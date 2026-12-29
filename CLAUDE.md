@@ -86,7 +86,14 @@ while it is typed), a tone on either vowel of a pair (hòa = hoà). Matched in J
 The graph's tag colours (graph settings `colorByTag`, default on; the user's choice): a dot
 shows its **own** tags' colours, one slice each; only dots without a coloured tag take a paler
 blend from their neighbours. Any tag may pick a colour; without one it gets a shade of its
-parent's (siblings spread wide in hue, to tell dots apart).
+parent's (siblings spread wide in hue, to tell dots apart). The best-linked dots get a ring
+and glow (`hubs`, default 5): the user missed it when it was gone, keep it.
+Undo of deletes (`features/undo/`, `POST /restore`): notes, links, tags, and a link's moved end; whatever went with a
+note shares its tombstone time and comes back by it. Every delete of these goes through
+`useUndoToast`. On the canvas, Delete with dots selected **asks about the dots**; it must
+never delete React Flow's connected edges silently (that lost data once). A link's end can be
+dragged onto another dot (`edgeMove.ts`, `PATCH /edges/:id {fromId|toId}`); dropped elsewhere it
+goes back.
 
 Architecture and sync (the user's design, don't re-ask): like git + GitHub. **One
 server, the hub** (reached over the owner's Tailscale network) hosts the web app and keeps numbered **versions of the

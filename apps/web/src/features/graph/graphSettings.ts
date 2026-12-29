@@ -16,6 +16,8 @@ export interface GraphSettings {
   shading: boolean;
   nodeLabelSize: number;
   nodeLabelOpacity: number;
+  /** How many of the best-linked dots get a ring and a glow. */
+  hubs: number;
   /** Below this zoom, node labels hide (the hovered one still shows). */
   labelMinZoom: number;
   linkWidth: number;
@@ -124,6 +126,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       num('unlinkedRadius', 'graphSettings.unlinkedRadius', 2, 30, 1, 6),
       num('linkedMinRadius', 'graphSettings.linkedMinRadius', 2, 60, 1, 12),
       num('maxRadius', 'graphSettings.maxRadius', 4, 120, 1, 32),
+      num('hubs', 'graphSettings.hubs', 0, 50, 1, 5),
       bool('shading', 'graphSettings.shading', defaultShading()),
     ],
   },

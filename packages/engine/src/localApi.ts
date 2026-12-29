@@ -7,6 +7,9 @@ import {
   expSnapshot,
   idSchema,
   receivedLevelConfigSchema,
+  deleteEdgesInputSchema,
+  deleteNodesInputSchema,
+  restoreInputSchema,
   localGraphQuerySchema,
   nodeListQuerySchema,
   nodePositionsInputSchema,
@@ -127,6 +130,20 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
     repos.nodes.remove(idParams.parse(params).id);
     return undefined;
   });
+  add('POST', '/nodes/delete', ({ body }) => {
+    repos.nodes.removeMany(deleteNodesInputSchema.parse(body).ids);
+    return undefined;
+  });
+  // Undo of deletes, all of it or none: tags first, so the nodes' links to them can follow.
+  add('POST', '/restore', ({ body }) => {
+    const { nodes, edges, tags } = restoreInputSchema.parse(body);
+    repos.transaction(() => {
+      repos.tags.restore(tags);
+      repos.nodes.restore(nodes);
+      repos.edges.restore(edges);
+    });
+    return undefined;
+  });
   add('GET', '/wikilinks', () => repos.wikilinks.pairs());
   add('POST', '/wikilinks/pending', () => repos.wikilinks.syncPending());
   add('POST', '/nodes/:id/wikilinks', ({ params, body }) =>
@@ -148,6 +165,10 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
   }));
   add('GET', '/relations', () => repos.edges.relationNames());
   add('POST', '/edges', ({ body }) => repos.edges.create(createEdgeInputSchema.parse(body)), true);
+  add('POST', '/edges/delete', ({ body }) => {
+    repos.edges.removeMany(deleteEdgesInputSchema.parse(body).ids);
+    return undefined;
+  });
   add('PATCH', '/edges/:id', ({ params, body }) =>
     repos.edges.update(idParams.parse(params).id, updateEdgeInputSchema.parse(body)),
   );

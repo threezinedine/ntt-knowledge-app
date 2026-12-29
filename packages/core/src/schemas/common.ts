@@ -26,3 +26,11 @@ export const entityMetaShape = {
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 };
+
+/** POST /api/restore: brings deleted things back (undo). A deleted note returns with what went with it. */
+export const restoreInputSchema = z.strictObject({
+  nodes: z.array(idSchema).max(10_000).default([]),
+  edges: z.array(idSchema).max(10_000).default([]),
+  tags: z.array(idSchema).max(10_000).default([]),
+});
+export type RestoreInput = z.input<typeof restoreInputSchema>;

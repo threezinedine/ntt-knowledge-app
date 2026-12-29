@@ -12,7 +12,14 @@ export interface EdgeGeometry {
   labelY: number;
   /** Degrees to rotate the label so it runs along the edge, kept upright (−90, 90]. */
   labelAngle: number;
+  /** Where to grab each end to move it: just off the rims, on the line. None on a self-loop.
+   * `reach`: how far around it a press still counts, so two never overlap. */
+  grips?: { source: [number, number]; target: [number, number]; reach: number };
 }
+
+/** How far a grip sits from its dot's rim (less on a very short link). */
+const GRIP_GAP = 10;
+const GRIP_REACH = 10;
 
 /** Direction of (dx, dy) in degrees, flipped if needed so text never reads upside down. */
 export function uprightAngle(dx: number, dy: number): number {
@@ -115,6 +122,7 @@ export function edgeGeometry(
     const uy = dy / length;
     const sx = source.cx + ux * source.r;
     const sy = source.cy + uy * source.r;
+    const gap = Math.min(GRIP_GAP, (length - source.r - target.r) / 4);
     const tx = target.cx - ux * target.r;
     const ty = target.cy - uy * target.r;
     return {
@@ -122,6 +130,11 @@ export function edgeGeometry(
       labelX: (sx + tx) / 2,
       labelY: (sy + ty) / 2,
       labelAngle: uprightAngle(dx, dy),
+      grips: {
+        source: [sx + ux * gap, sy + uy * gap],
+        target: [tx - ux * gap, ty - uy * gap],
+        reach: gripReach(length - source.r - target.r, gap),
+      },
     };
   }
 
@@ -133,14 +146,22 @@ export function edgeGeometry(
   const cy = (source.cy + target.cy) / 2 + ny * lane.offset * 2;
   const [sx, sy] = towards(source, cx, cy);
   const [tx, ty] = towards(target, cx, cy);
+  const gap = Math.min(GRIP_GAP, (length - source.r - target.r) / 4);
   return {
     path: `M ${sx},${sy} Q ${cx},${cy} ${tx},${ty}`,
     labelX: 0.25 * sx + 0.5 * cx + 0.25 * tx,
     labelY: 0.25 * sy + 0.5 * cy + 0.25 * ty,
     // A quadratic's tangent at its midpoint is parallel to its chord.
     labelAngle: uprightAngle(tx - sx, ty - sy),
+    grips: {
+      source: towards({ ...source, r: source.r + gap }, cx, cy),
+      target: towards({ ...target, r: target.r + gap }, cx, cy),
+      reach: gripReach(length - source.r - target.r, gap),
+    },
   };
 }
+
+const gripReach = (between: number, gap: number) => Math.min(GRIP_REACH, (between - 2 * gap) / 2);
 
 /** Point on the circle's rim in the direction of (x, y). */
 function towards({ cx, cy, r }: Circle, x: number, y: number): [number, number] {

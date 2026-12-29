@@ -1,10 +1,12 @@
+import { displayTitle } from '@km/core';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../api/client';
-import { useDeleteNode, useNode } from '../../api/queries';
+import { useDeleteNodes, useNode } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
 import { useCommandTooltip } from '../../commands/useCommandTooltip';
 import { useI18n } from '../../i18n/context';
+import { useUndoToast } from '../undo/useUndo';
 import { EdgesPanel } from './EdgesPanel';
 import { NodeEditor } from './NodeEditor';
 import { NodeTagsPanel } from './NodeTagsPanel';
@@ -41,15 +43,16 @@ export function NodePage() {
         <WhysPanel node={node.data} />
         <LinkCheckPanel nodeId={node.data.id} />
         <PropsEditor node={node.data} />
-        <DeleteNodeButton nodeId={node.data.id} />
+        <DeleteNodeButton nodeId={node.data.id} title={displayTitle(node.data)} />
       </aside>
     </div>
   );
 }
 
-function DeleteNodeButton({ nodeId }: { nodeId: string }) {
+function DeleteNodeButton({ nodeId, title }: { nodeId: string; title: string }) {
   const [confirming, setConfirming] = useState(false);
-  const deleteNode = useDeleteNode();
+  const deleteNode = useDeleteNodes();
+  const deleted = useUndoToast();
   const navigate = useNavigate();
   const { t, errorText } = useI18n();
   const deleteTip = useCommandTooltip('km.node.delete');
@@ -82,8 +85,11 @@ function DeleteNodeButton({ nodeId }: { nodeId: string }) {
         onClick={() => {
           // Not mutate's own onSuccess: the node's query 404s first and this
           // button unmounts, and TanStack skips callbacks of unmounted callers.
-          void deleteNode.mutateAsync(nodeId).then(
-            () => void navigate('/'),
+          void deleteNode.mutateAsync([nodeId]).then(
+            () => {
+              deleted(t('nodeMenu.deleted', { title }), { what: { nodes: [nodeId] }, name: title });
+              void navigate('/');
+            },
             () => undefined, // shown below via deleteNode.isError
           );
         }}

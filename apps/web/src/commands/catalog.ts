@@ -233,6 +233,14 @@ export const COMMANDS = [
     when: 'cmdWhen.node',
   },
   {
+    // Not Mod+Z: that is the text editors' own undo. Alt+Z is Unikey's switch.
+    id: 'km.undo',
+    title: 'cmd.undo',
+    category: 'cmdCategory.data',
+    keys: ['Alt+Shift+Z'],
+    macKeys: ['Ctrl+Alt+Shift+Z'],
+  },
+  {
     id: 'km.markdown.togglePreview',
     title: 'cmd.togglePreview',
     category: 'cmdCategory.markdown',

@@ -26,12 +26,15 @@ const COLUMNS = 'id, name, parent_id, color, created_at, updated_at';
 export type TagRepository = ReturnType<typeof createTagRepository>;
 
 /**
- * @param onRemove called inside the delete transaction so links to the tag
- *   can be tombstoned with the same timestamp.
+ * @param hooks called inside the delete (and undo) transaction, so links to the
+ *   tag are tombstoned with its timestamp, and come back by it (`was`).
  */
 export function createTagRepository(
   { db, now, newId }: RepoContext,
-  onRemove: (tagId: string, ts: number) => void,
+  hooks: {
+    onRemove: (tagId: string, ts: number) => void;
+    onRestore: (tagId: string, was: number, ts: number) => void;
+  },
 ) {
   const selectById = db.prepare(`SELECT ${COLUMNS} FROM tags WHERE id = ? AND deleted_at IS NULL`);
   const selectAll = db.prepare(
@@ -49,6 +52,13 @@ export function createTagRepository(
   );
   const softDelete = db.prepare(
     'UPDATE tags SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id',
+  );
+
+  const selectTombstone = db.prepare('SELECT name, parent_id, deleted_at FROM tags WHERE id = ?');
+  const restoreRow = db.prepare(
+    `UPDATE tags SET deleted_at = NULL, name = :name, parent_id = :parent_id,
+            updated_at = MAX(updated_at + 1, :ts)
+      WHERE id = :id`,
   );
 
   function get(id: string): Tag | undefined {
@@ -156,7 +166,26 @@ export function createTagRepository(
           throw new ConflictError('TAG_HAS_CHILDREN', 'Delete or move the child tags first');
         const ts = now();
         softDelete.run({ id, ts });
-        onRemove(id, ts);
+        hooks.onRemove(id, ts);
+      });
+    },
+
+    /**
+     * Undoes deletes, links to nodes included. Its place taken by a tag of the
+     * same name: a conflict. Its parent gone: it comes back at the top level.
+     */
+    restore(ids: readonly string[]): void {
+      transaction(db, () => {
+        for (const id of ids) {
+          const row = selectTombstone.get(id) as
+            { name: string; parent_id: string | null; deleted_at: number | null } | undefined;
+          if (!row) throw new NotFoundError('Tag', id);
+          if (row.deleted_at === null) continue;
+          const ts = now();
+          const parentId = row.parent_id !== null && get(row.parent_id) ? row.parent_id : null;
+          write(restoreRow, { id, name: row.name, parent_id: parentId, ts });
+          hooks.onRestore(id, row.deleted_at, ts);
+        }
       });
     },
   };

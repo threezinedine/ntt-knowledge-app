@@ -51,6 +51,33 @@ function prepareFor(db: Database, kind: TaggableKind) {
       `UPDATE ${table} SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts)
         WHERE ${owner} = :owner AND deleted_at IS NULL`,
     ),
+    // Undo: only the links that went with the owner or the tag (same tombstone time),
+    // and only where the other end is there.
+    restoreForOwner: db.prepare(
+      `UPDATE ${table} SET deleted_at = NULL, updated_at = MAX(updated_at + 1, :ts)
+        WHERE ${owner} = :owner AND deleted_at = :was
+          AND tag_id IN (SELECT id FROM tags WHERE deleted_at IS NULL)`,
+    ),
+    // The other end still deleted: the link waits for that one (takes its tombstone time).
+    handOverToTag: db.prepare(
+      `UPDATE ${table}
+          SET deleted_at = (SELECT deleted_at FROM tags WHERE id = tag_id),
+              updated_at = MAX(updated_at + 1, :ts)
+        WHERE ${owner} = :owner AND deleted_at = :was
+          AND tag_id IN (SELECT id FROM tags WHERE deleted_at IS NOT NULL)`,
+    ),
+    handOverToOwner: db.prepare(
+      `UPDATE ${table}
+          SET deleted_at = (SELECT deleted_at FROM ${kind} WHERE id = ${owner}),
+              updated_at = MAX(updated_at + 1, :ts)
+        WHERE tag_id = :tag AND deleted_at = :was
+          AND ${owner} IN (SELECT id FROM ${kind} WHERE deleted_at IS NOT NULL)`,
+    ),
+    restoreForTag: db.prepare(
+      `UPDATE ${table} SET deleted_at = NULL, updated_at = MAX(updated_at + 1, :ts)
+        WHERE tag_id = :tag AND deleted_at = :was
+          AND ${owner} IN (SELECT id FROM ${kind} WHERE deleted_at IS NULL)`,
+    ),
     detachAllForTag: db.prepare(
       `UPDATE ${table} SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts)
         WHERE tag_id = :tag AND deleted_at IS NULL`,
@@ -110,6 +137,20 @@ export function createTagLinkRepository(
 
     detachAllForOwner(kind: TaggableKind, ownerId: string, ts: number): void {
       statements[kind].detachAllForOwner.run({ owner: ownerId, ts });
+    },
+
+    /** Undoes `detachAllForOwner(kind, ownerId, was)`. */
+    restoreForOwner(kind: TaggableKind, ownerId: string, was: number, ts: number): void {
+      statements[kind].handOverToTag.run({ owner: ownerId, was, ts });
+      statements[kind].restoreForOwner.run({ owner: ownerId, was, ts });
+    },
+
+    /** Undoes `detachAllForTag(tagId, was)`. */
+    restoreForTag(tagId: string, was: number, ts: number): void {
+      for (const s of Object.values(statements)) {
+        s.handOverToOwner.run({ tag: tagId, was, ts });
+        s.restoreForTag.run({ tag: tagId, was, ts });
+      }
     },
 
     detachAllForTag(tagId: string, ts: number): void {

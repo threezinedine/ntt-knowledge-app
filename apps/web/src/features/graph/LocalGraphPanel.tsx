@@ -14,6 +14,10 @@ import { useGraph, useLocalGraph, useWikilinks } from '../../api/queries';
 import { readJson, writeJson } from '../../commands/storage';
 import { isCoarsePointer } from '../../hooks/pointer';
 import { useI18n } from '../../i18n/context';
+import { useNodeContextMenu } from '../node/NodeContextMenu';
+import { useDeleteLinks } from '../undo/useUndo';
+import { edgeIdAt } from './edgeAt';
+import { useEdgeContextMenu } from './EdgeContextMenu';
 import { CircleNode } from './CircleNode';
 import { FloatingEdge } from './FloatingEdge';
 import {
@@ -108,6 +112,13 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
   const tagColoring = useTagColoring(useGraph().data, settings); // as on the big graph
   const wikilinks = useWikilinks(settings.showWikilinks);
   const navigate = useNavigate();
+  const nodeMenu = useNodeContextMenu();
+  const { deleteLinks, error: deleteError } = useDeleteLinks();
+  const edgeMenu = useEdgeContextMenu({
+    onDelete: (edge) => {
+      deleteLinks([edge]);
+    },
+  });
   const flow = useReactFlow<KmFlowNode, KmFlowEdge>();
   const [nodes, setNodes, onNodesChange] = useNodesState<KmFlowNode>([]);
   const [edges, setEdges] = useEdgesState<KmFlowEdge>([]);
@@ -151,7 +162,7 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
         : [],
     [settings.showWikilinks, wikilinks.data, local.data],
   );
-  const drawnEdges = useMemo(() => [...edges, ...wikiEdges], [edges, wikiEdges]);
+  const drawnEdges = useMemo(() => [...wikiEdges, ...edges], [edges, wikiEdges]);
 
   useForceLayout({
     enabled: true,
@@ -180,6 +191,11 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
         } as CSSProperties
       }
     >
+      {nodeMenu.element}
+      {edgeMenu.element}
+      {deleteError && (
+        <p className="error">{t('graph.deleteLinkFailed', { error: errorText(deleteError) })}</p>
+      )}
       {local.isError && <p className="error">{errorText(local.error)}</p>}
       {local.data?.nodes.length === 1 && <p className="muted">{t('localGraph.alone')}</p>}
       <ReactFlow<KmFlowNode, KmFlowEdge>
@@ -196,6 +212,32 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
         deleteKeyCode={null}
         onNodeClick={(_event, node) => {
           if (node.id !== nodeId) void navigate(`/nodes/${node.id}`);
+        }}
+        onNodeContextMenu={(event, node) => {
+          event.preventDefault();
+          nodeMenu.open({ id: node.id, title: node.data.label }, event.clientX, event.clientY);
+        }}
+        // Links here let the pointer through (nothing to select): asked for by place.
+        onPaneContextMenu={(event) => {
+          const id = edgeIdAt(event.currentTarget as Element, event.clientX, event.clientY);
+          const edge = drawnEdges.find((e) => e.id === id);
+          if (!edge) return;
+          event.preventDefault();
+          const end = (nodeId: string) => ({
+            id: nodeId,
+            title: nodes.find((n) => n.id === nodeId)?.data.label ?? '?',
+          });
+          edgeMenu.open(
+            {
+              id: edge.id,
+              name: edge.data?.name ?? '',
+              from: end(edge.source),
+              to: end(edge.target),
+              wikilink: edge.type === 'wikilink',
+            },
+            event.clientX,
+            event.clientY,
+          );
         }}
         // An embed in a scrolling page: the wheel scrolls the page (Ctrl+wheel or
         // pinch zooms), and on touch screens a drag scrolls too, not pans.

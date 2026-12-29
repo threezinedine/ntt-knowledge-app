@@ -7,7 +7,8 @@ import {
 } from '@xyflow/react';
 import { createContext, useContext } from 'react';
 import { EdgeNameEditor } from './EdgeNameEditor';
-import { ARROW_SIZE, type KmFlowEdge, type KmFlowNode } from './flowMapping';
+import { HUB_RING, ARROW_SIZE, type KmFlowEdge, type KmFlowNode } from './flowMapping';
+import { useEndDrag } from './edgeMove';
 import { edgeGeometry, type Circle } from './graphGeometry';
 import { useGraphSettings } from './graphSettings';
 import { edgeHighlight, useGraphHighlight } from './highlight';
@@ -56,11 +57,13 @@ export function GraphMarkers() {
 /** A dot on the canvas as a circle (centre, radius), for drawing lines between dots. */
 export function toCircle(node: InternalNode<KmFlowNode>): Circle {
   const r = node.data.radius;
+  // A highlighted dot's ring (.km-node--hub) is part of it: arrow heads land on the ring.
+  const ring = node.data.hub === true ? HUB_RING : 0;
   const { x, y } = node.internals.positionAbsolute;
   return {
     cx: x + (node.measured.width ?? r * 2) / 2,
     cy: y + (node.measured.height ?? r * 2) / 2,
-    r,
+    r: r + ring,
   };
 }
 
@@ -79,16 +82,18 @@ export function FloatingEdge({
 }: EdgeProps<KmFlowEdge>) {
   const sourceNode = useInternalNode<KmFlowNode>(source);
   const targetNode = useInternalNode<KmFlowNode>(target);
-  const state = edgeHighlight(useGraphHighlight(), source, target);
+  const highlight = edgeHighlight(useGraphHighlight(), source, target);
   const rename = useContext(EdgeRenameContext);
   const { showArrows, showLinkLabels, linkLabelOpacity } = useGraphSettings();
+  const { drag, start, enabled } = useEndDrag(id, { source, target });
   if (!sourceNode || !targetNode) return null;
 
-  const { path, labelX, labelY, labelAngle } = edgeGeometry(
-    toCircle(sourceNode),
-    toCircle(targetNode),
+  const state = drag ? 'active' : highlight;
+  const { path, labelX, labelY, labelAngle, grips } = edgeGeometry(
+    drag?.end === 'source' ? drag.at : toCircle(sourceNode),
+    drag?.end === 'target' ? drag.at : toCircle(targetNode),
     source === target,
-    data?.lane,
+    drag ? undefined : data?.lane,
   );
 
   const editing = rename.editingId === id;
@@ -108,6 +113,20 @@ export function FloatingEdge({
         }
         className={`km-edge km-edge--${state}${selected ? ' is-selected' : ''}`}
       />
+      {enabled &&
+        grips &&
+        (['source', 'target'] as const).map((end) => (
+          <circle
+            key={end}
+            className={`km-edge-grip${drag?.end === end ? ' is-dragging' : ''}`}
+            data-end={end}
+            cx={grips[end][0]}
+            cy={grips[end][1]}
+            r={Math.min(5, grips.reach)}
+            strokeWidth={2 * Math.max(0, grips.reach - 5)}
+            onPointerDown={start(end)}
+          />
+        ))}
       {/* Hidden labels still show on the hovered or selected link. */}
       {!editing && name && (showLinkLabels || state === 'active' || selected) && (
         <text

@@ -4,6 +4,7 @@ import { useCreateTag, useDeleteTag, useUpdateTag } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
 import { tooltip, useCommandTooltip, type TooltipProps } from '../../commands/useCommandTooltip';
 import { useI18n } from '../../i18n/context';
+import { useUndoToast } from '../undo/useUndo';
 import { DEFAULT_TAG_COLOR, resolveTagColors } from './colors';
 import { tagDragSource, useTagDropTarget } from './dnd';
 import { useTagColor, useTagIndex } from './useTagIndex';
@@ -81,6 +82,7 @@ function TagRow({ node, all, onMove }: { node: TagTreeNode; all: Tag[]; onMove: 
   const [mode, setMode] = useState<Mode>('view');
   const [expanded, setExpanded] = useState(true);
   const deleteTag = useDeleteTag();
+  const deleted = useUndoToast();
   const { t, errorText } = useI18n();
   const hasChildren = children.length > 0;
   const color = useTagColor(tag.id);
@@ -188,7 +190,16 @@ function TagRow({ node, all, onMove }: { node: TagTreeNode; all: Tag[]; onMove: 
             className="danger"
             disabled={deleteTag.isPending}
             onClick={() => {
-              deleteTag.mutate(tag.id, { onSuccess: backToView });
+              // Not mutate's own onSuccess: this row is gone by then.
+              void deleteTag.mutateAsync(tag.id).then(
+                () => {
+                  deleted(t('nodeMenu.deleted', { title: tag.name }), {
+                    what: { tags: [tag.id] },
+                    name: tag.name,
+                  });
+                },
+                () => undefined, // shown below via deleteTag.isError
+              );
             }}
           >
             {t('common.delete')}

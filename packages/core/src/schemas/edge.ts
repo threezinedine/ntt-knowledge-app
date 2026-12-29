@@ -27,12 +27,19 @@ export const createEdgeInputSchema = z.strictObject({
 export type CreateEdgeInput = z.input<typeof createEdgeInputSchema>;
 export type CreateEdgeData = z.output<typeof createEdgeInputSchema>;
 
-/** Endpoints are immutable; to "move" an edge, delete it and create a new one. */
+/** `fromId` / `toId` move that end to another node; the link keeps its name and props. */
 export const updateEdgeInputSchema = z.strictObject({
+  fromId: idSchema.optional(),
+  toId: idSchema.optional(),
   name: relationNameSchema.optional(),
   props: propsSchema.optional(),
 });
 export type UpdateEdgeInput = z.infer<typeof updateEdgeInputSchema>;
+
+/** POST /api/edges/delete: several links at once; ones already gone are skipped. */
+export const deleteEdgesInputSchema = z.strictObject({
+  ids: z.array(idSchema).min(1).max(10_000),
+});
 
 /** An edge together with the node on its other end, as seen from one node. */
 export interface EdgeWithNeighbor {

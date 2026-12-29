@@ -1,12 +1,21 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Keys } from '../commands/Keys';
+
+/** A button in the toast ("Undo"). */
+export interface ToastAction {
+  label: string;
+  /** Its shortcut, to show (display only). */
+  keys?: string;
+  run: () => void;
+}
 
 /** One short, transient status message ("Link copied"). */
-let message: { text: string; id: number } | null = null;
+let message: { text: string; id: number; action?: ToastAction } | null = null;
 let seq = 0;
 const listeners = new Set<() => void>();
 
-export function showToast(text: string): void {
-  message = { text, id: ++seq };
+export function showToast(text: string, action?: ToastAction): void {
+  message = { text, id: ++seq, ...(action ? { action } : {}) };
   for (const listener of listeners) listener();
 }
 
@@ -46,9 +55,12 @@ export function Toast() {
   const held = current !== null && heldId === current.id;
   useEffect(() => {
     if (!current || held) return;
-    const timer = setTimeout(() => {
-      clear(current.id);
-    }, toastDuration(current.text));
+    const timer = setTimeout(
+      () => {
+        clear(current.id);
+      },
+      current.action ? MAX_MS : toastDuration(current.text),
+    ); // a button needs time to reach
     return () => {
       clearTimeout(timer);
     };
@@ -64,8 +76,27 @@ export function Toast() {
           onPointerLeave={() => {
             setHeldId(null);
           }}
+          onFocus={() => {
+            setHeldId(current.id);
+          }}
+          onBlur={() => {
+            setHeldId(null);
+          }}
         >
           {current.text}
+          {current.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                clear(current.id);
+                current.action?.run();
+              }}
+            >
+              {current.action.label}
+              {current.action.keys && <Keys binding={current.action.keys} />}
+            </button>
+          )}
         </div>
       )}
     </div>

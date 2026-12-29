@@ -4,7 +4,7 @@ import { toCircle } from './FloatingEdge';
 import { edgeGeometry } from './graphGeometry';
 import { edgeHighlight, useGraphHighlight } from './highlight';
 
-/** A [[wikilink]] between two dots: a faint dashed line, no arrow, no name, no clicks. */
+/** A [[wikilink]] between two dots: a faint dashed line, no arrow, no name; right-click only. */
 export function WikilinkEdge({ id, source, target }: EdgeProps<KmFlowEdge>) {
   const sourceNode = useInternalNode<KmFlowNode>(source);
   const targetNode = useInternalNode<KmFlowNode>(target);
@@ -12,5 +12,12 @@ export function WikilinkEdge({ id, source, target }: EdgeProps<KmFlowEdge>) {
   const state = edgeHighlight(useGraphHighlight(), source, target) === 'normal' ? 'normal' : 'dim';
   if (!sourceNode || !targetNode) return null;
   const { path } = edgeGeometry(toCircle(sourceNode), toCircle(targetNode), false);
-  return <BaseEdge id={id} path={path} className={`km-wikilink km-wikilink--${state}`} />;
+  return (
+    <BaseEdge
+      id={id}
+      path={path}
+      interactionWidth={14}
+      className={`km-wikilink km-wikilink--${state}`}
+    />
+  );
 }

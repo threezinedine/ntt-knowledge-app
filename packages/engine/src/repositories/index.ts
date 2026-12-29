@@ -1,3 +1,4 @@
+import { transaction } from '../database.js';
 import type { RepoContext } from './context.js';
 import { createEdgeRepository } from './edgeRepository.js';
 import { createNodeRepository } from './nodeRepository.js';
@@ -15,9 +16,14 @@ export type Repositories = ReturnType<typeof createRepositories>;
 
 export function createRepositories(ctx: RepoContext) {
   // Tags and tag links reference each other (links validate tags; deleting a
-  // tag tombstones its links). The callback only runs after both exist.
-  const tags = createTagRepository(ctx, (tagId, ts) => {
-    links.detachAllForTag(tagId, ts);
+  // tag tombstones its links). The callbacks only run after both exist.
+  const tags = createTagRepository(ctx, {
+    onRemove: (tagId, ts) => {
+      links.detachAllForTag(tagId, ts);
+    },
+    onRestore: (tagId, was, ts) => {
+      links.restoreForTag(tagId, was, ts);
+    },
   });
   const links = createTagLinkRepository(ctx, (id) => tags.exists(id));
 
@@ -30,7 +36,19 @@ export function createRepositories(ctx: RepoContext) {
   const settings = createSettingsRepository(ctx);
   const review = createReviewRepository(ctx, { exp, nodes, settings });
   const wikilinks = createWikilinkRepository(ctx, { nodes, settings });
-  return { nodes, edges, tags, exp, whys, localGraph, sync, settings, review, wikilinks };
+  return {
+    transaction: <T>(fn: () => T): T => transaction(ctx.db, fn),
+    nodes,
+    edges,
+    tags,
+    exp,
+    whys,
+    localGraph,
+    sync,
+    settings,
+    review,
+    wikilinks,
+  };
 }
 
 export type { RepoContext } from './context.js';

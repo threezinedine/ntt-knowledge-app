@@ -212,7 +212,7 @@ Or build an APK without opening Android Studio (Linux, macOS and Windows), then 
 the phone:
 
 ```sh
-npm run mobile:apk      # → apps/mobile/dist/knowledge-manager-1.0.apk
+npm run mobile:apk      # → apps/mobile/dist/knowledge-manager-1.1.apk
 ```
 
 It finds the SDK and JDK where Android Studio puts them; set `ANDROID_HOME` and

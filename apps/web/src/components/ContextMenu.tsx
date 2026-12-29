@@ -26,6 +26,8 @@ interface Props {
 }
 
 const MARGIN = 8;
+/** Scrolls this soon after opening don't close the menu. */
+const OPENING_MS = 200;
 
 /**
  * A right-click menu: keyboard (arrows, Home/End, Enter, Escape, typing the
@@ -62,18 +64,26 @@ export function ContextMenu({ label, x, y, items, onClose }: Props) {
     const outside = (e: Event) => {
       if (!(e.target instanceof Node) || !ref.current?.contains(e.target)) onClose();
     };
+    // The right-click itself can scroll: it focuses what it hit, and the browser
+    // brings that into view. That scroll isn't the user leaving.
+    const openedAt = performance.now();
+    const onScroll = () => {
+      if (performance.now() - openedAt > OPENING_MS) onClose();
+    };
     const opts = { capture: true } as const;
     document.addEventListener('pointerdown', outside, opts);
-    document.addEventListener('scroll', onClose, opts);
+    document.addEventListener('scroll', onScroll, opts);
     window.addEventListener('resize', onClose);
     window.addEventListener('blur', onClose);
     return () => {
       resume();
       document.removeEventListener('pointerdown', outside, opts);
-      document.removeEventListener('scroll', onClose, opts);
+      document.removeEventListener('scroll', onScroll, opts);
       window.removeEventListener('resize', onClose);
       window.removeEventListener('blur', onClose);
-      if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
+      if (returnTo instanceof HTMLElement && returnTo.isConnected) {
+        returnTo.focus({ preventScroll: true });
+      }
     };
   }, [onClose]);
 

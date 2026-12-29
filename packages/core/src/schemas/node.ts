@@ -76,3 +76,9 @@ export const nodeSearchQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 export type NodeSearchQuery = z.output<typeof nodeSearchQuerySchema>;
+
+/** POST /api/nodes/delete: several notes at once; ones already gone are skipped. */
+export const deleteNodesInputSchema = z.strictObject({
+  ids: z.array(idSchema).min(1).max(10_000),
+});
+export type DeleteNodesInput = z.input<typeof deleteNodesInputSchema>;

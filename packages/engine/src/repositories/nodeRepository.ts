@@ -106,6 +106,48 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
     `UPDATE review_cards SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts)
       WHERE (node_id = :id OR other_node_id = :id) AND deleted_at IS NULL`,
   );
+  const selectTombstone = db.prepare('SELECT deleted_at FROM nodes WHERE id = ?');
+  // Undo: what went with the node carries its tombstone time (`:was`).
+  const restoreNode = db.prepare(
+    'UPDATE nodes SET deleted_at = NULL, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id',
+  );
+  const live = (column: string) =>
+    `(${column} IS NULL OR ${column} IN (SELECT id FROM nodes WHERE deleted_at IS NULL))`;
+  const restoreEdges = db.prepare(
+    `UPDATE edges SET deleted_at = NULL, updated_at = MAX(updated_at + 1, :ts)
+      WHERE (from_id = :id OR to_id = :id) AND deleted_at = :was
+        AND ${live('from_id')} AND ${live('to_id')}
+        AND NOT EXISTS (SELECT 1 FROM edges o
+                         WHERE o.from_id = edges.from_id AND o.to_id = edges.to_id
+                           AND o.name = edges.name AND o.deleted_at IS NULL)`,
+  );
+  // What can't come back yet, as its other end is still deleted, now waits for that
+  // one: it takes that end's tombstone time. So the order of the undos doesn't matter.
+  const handOverEdges = db.prepare(
+    `UPDATE edges
+        SET deleted_at = (SELECT n.deleted_at FROM nodes n
+                           WHERE n.id = CASE WHEN from_id = :id THEN to_id ELSE from_id END),
+            updated_at = MAX(updated_at + 1, :ts)
+      WHERE (from_id = :id OR to_id = :id) AND deleted_at = :was
+        AND NOT (${live('from_id')} AND ${live('to_id')})`,
+  );
+  const handOverReviewCards = db.prepare(
+    `UPDATE review_cards
+        SET deleted_at = (SELECT n.deleted_at FROM nodes n
+                           WHERE n.id = CASE WHEN node_id = :id THEN other_node_id ELSE node_id END),
+            updated_at = MAX(updated_at + 1, :ts)
+      WHERE (node_id = :id OR other_node_id = :id) AND deleted_at = :was
+        AND NOT (${live('node_id')} AND ${live('other_node_id')})`,
+  );
+  const restoreWhySessions = db.prepare(
+    `UPDATE why_sessions SET deleted_at = NULL, updated_at = MAX(updated_at + 1, :ts)
+      WHERE node_id = :id AND deleted_at = :was`,
+  );
+  const restoreReviewCards = db.prepare(
+    `UPDATE review_cards SET deleted_at = NULL, updated_at = MAX(updated_at + 1, :ts)
+      WHERE (node_id = :id OR other_node_id = :id) AND deleted_at = :was
+        AND ${live('node_id')} AND ${live('other_node_id')}`,
+  );
   const selectAllSummaries = db.prepare(
     `SELECT n.id, n.title, n.props, l.pos_x, l.pos_y
        FROM nodes n LEFT JOIN node_layouts l ON l.node_id = n.id
@@ -116,6 +158,16 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
     `SELECT id, title, content, props FROM nodes
       WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC`,
   );
+
+  /** Tombstones a node and all that goes with it at `ts`; false if it isn't there. */
+  function removeAt(id: string, ts: number): boolean {
+    if (softDeleteNode.run({ id, ts }).changes === 0) return false;
+    softDeleteEdges.run({ id, ts });
+    softDeleteWhySessions.run({ id, ts });
+    softDeleteReviewCards.run({ id, ts });
+    links.detachAllForOwner('nodes', id, ts);
+    return true;
+  }
 
   function get(id: string): GraphNode | undefined {
     const row = selectById.get(id) as NodeRow | undefined;
@@ -289,13 +341,42 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
      */
     remove(id: string): void {
       transaction(db, () => {
+        if (!removeAt(id, now())) throw new NotFoundError('Node', id);
+      });
+    },
+
+    /** Several at once; ones already gone are skipped (that is what was asked for). */
+    removeMany(ids: readonly string[]): void {
+      transaction(db, () => {
         const ts = now();
-        const { changes } = softDeleteNode.run({ id, ts });
-        if (changes === 0) throw new NotFoundError('Node', id);
-        softDeleteEdges.run({ id, ts });
-        softDeleteWhySessions.run({ id, ts });
-        softDeleteReviewCards.run({ id, ts });
-        links.detachAllForOwner('nodes', id, ts);
+        for (const id of ids) removeAt(id, ts);
+      });
+    },
+
+    /**
+     * Undoes deletes: each node with the edges, tag links, 5 Whys and review
+     * cards that went with it. Nodes that are there are left alone.
+     */
+    restore(ids: readonly string[]): void {
+      transaction(db, () => {
+        const ts = now();
+        const back = new Map<string, number>();
+        // All the nodes first: a link comes back only when both its ends are there.
+        for (const id of ids) {
+          const row = selectTombstone.get(id) as { deleted_at: number | null } | undefined;
+          if (!row) throw new NotFoundError('Node', id);
+          if (row.deleted_at === null) continue;
+          restoreNode.run({ id, ts });
+          back.set(id, row.deleted_at);
+        }
+        for (const [id, was] of back) {
+          handOverEdges.run({ id, was, ts });
+          handOverReviewCards.run({ id, was, ts });
+          restoreEdges.run({ id, was, ts });
+          restoreWhySessions.run({ id, was, ts });
+          restoreReviewCards.run({ id, was, ts });
+          links.restoreForOwner('nodes', id, was, ts);
+        }
       });
     },
   };

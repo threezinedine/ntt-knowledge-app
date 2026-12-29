@@ -22,6 +22,7 @@ import {
   Component,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -36,20 +37,23 @@ import { useLocation, useNavigate } from 'react-router';
 import {
   useCreateEdge,
   useCreateNode,
-  useDeleteEdge,
   useGraph,
   useMovePositions,
   useSyncWikilinks,
   useWikilinks,
   useUpdateEdge,
 } from '../../api/queries';
-import { useCommandHandler } from '../../commands/registry';
+import { runCommand, useCommandHandler } from '../../commands/registry';
+import { useBindings } from '../../commands/keybindingStore';
 import { readJson, writeJson } from '../../commands/storage';
 import { useCommandTooltip } from '../../commands/useCommandTooltip';
 import { useI18n } from '../../i18n/context';
 import { revealNodeId, useNodeContextMenu } from '../node/NodeContextMenu';
 import { SettingsIcon } from '../../components/icons';
+import { ContextMenu, type MenuItem } from '../../components/ContextMenu';
 import { showToast } from '../../components/toast';
+import { useDeleteLinks, useUndoToast } from '../undo/useUndo';
+import { NEW_NODE_STATE } from '../node/navState';
 import { CircleNode } from './CircleNode';
 import { useEdgeContextMenu } from './EdgeContextMenu';
 import { experimental3d } from './experimental3d';
@@ -66,6 +70,8 @@ import {
   type KmFlowNode,
   type KmNodeData,
 } from './flowMapping';
+import { edgeIdAt } from './edgeAt';
+import { EdgeMoveContext, type MoveEdge } from './edgeMove';
 import { readViewport, writeViewport } from './viewportMemory';
 import { WikilinkEdge } from './WikilinkEdge';
 import { useTagColoring } from './useTagColoring';
@@ -215,9 +221,8 @@ class Graph3DBoundary extends Component<
   }
 }
 
-/** Only edges may be deleted from the canvas; deleting nodes is a deliberate action on the node page. */
-const onlyEdges: OnBeforeDelete<KmFlowNode, KmFlowEdge> = ({ edges }) =>
-  Promise.resolve({ nodes: [], edges });
+/** React Flow's default is Backspace alone. */
+const DELETE_KEYS = ['Backspace', 'Delete'];
 
 // Module-level so React Flow sees stable references (it warns otherwise).
 const nodeTypes: NodeTypes = { circle: CircleNode };
@@ -238,7 +243,7 @@ function GraphCanvas() {
 
   const movePositions = useMovePositions();
   const createEdge = useCreateEdge();
-  const deleteEdge = useDeleteEdge();
+  const { deleteLinks, error: deleteError } = useDeleteLinks();
   const updateEdge = useUpdateEdge();
   const navigate = useNavigate();
   const { t, errorText } = useI18n();
@@ -281,17 +286,21 @@ function GraphCanvas() {
     // Not removed from the canvas up front: the refetch after the delete does
     // it, and a failed delete then simply leaves the link where it was.
     onDelete: (edge) => {
-      deleteEdge.mutate(edge.id, {
-        onSuccess: () => {
-          showToast(t('edgeMenu.deleted', { name: edge.name }));
-        },
+      deleteLinks([edge]);
+    },
+    onCreateLink: (edge) => {
+      setPendingConnection({
+        source: edge.from.id,
+        target: edge.to.id,
+        sourceHandle: null,
+        targetHandle: null,
       });
     },
   });
   // Read-only (phone app): look and navigate; no drag, connect, rename, delete.
   const readOnly = useReadOnly();
   const settings = useGraphSettings();
-  const { unlinkedRadius, linkedMinRadius, maxRadius } = settings;
+  const { unlinkedRadius, linkedMinRadius, maxRadius, hubs } = settings;
   const sizes = useMemo(
     () => ({ unlinkedRadius, linkedMinRadius, maxRadius }),
     [unlinkedRadius, linkedMinRadius, maxRadius],
@@ -312,7 +321,7 @@ function GraphCanvas() {
     [settings.showWikilinks, wikilinks.data, graph.data],
   );
   const drawnEdges = useMemo(
-    () => (wikiEdges.length === 0 ? edges : [...edges, ...wikiEdges]),
+    () => (wikiEdges.length === 0 ? edges : [...wikiEdges, ...edges]) /* real links on top */,
     [edges, wikiEdges],
   );
 
@@ -328,6 +337,37 @@ function GraphCanvas() {
     },
     onlySelectedEdge !== undefined && !readOnly,
   );
+  // Dragging a link's end onto another dot (see edgeMove.ts).
+  const movingEdge = useUpdateEdge();
+  const movedToast = useUndoToast();
+  const moveEdge: MoveEdge = (id, end, nodeId) => {
+    const setEnds = (ends: { source?: string; target?: string }) => {
+      setEdges((prev) => prev.map((e) => (e.id === id ? { ...e, ...ends } : e)));
+    };
+    const before = edges.find((e) => e.id === id);
+    setEnds({ [end]: nodeId });
+    movingEdge
+      .mutateAsync({ id, patch: end === 'source' ? { fromId: nodeId } : { toId: nodeId } })
+      .then(
+        () => {
+          if (!before) return;
+          const name = before.data?.name ?? '';
+          movedToast(t('edgeMenu.moved', { name, to: titleOf(nodeId) }), {
+            move: {
+              id,
+              patch: end === 'source' ? { fromId: before.source } : { toId: before.target },
+            },
+            name,
+          });
+        },
+        (error: unknown) => {
+          // Back by hand: the refetch returns what it had, so the sync effect won't run.
+          if (before) setEnds({ source: before.source, target: before.target });
+          showToast(errorText(error));
+        },
+      );
+  };
+
   const edgeRename = useMemo<EdgeRename>(
     () => ({
       editingId: renamingId,
@@ -443,10 +483,19 @@ function GraphCanvas() {
     const snapshot = graph.data;
     const ariaLabelOf = (d: KmNodeData) => t('graph.nodeLabel', { title: d.label, count: d.links });
     setNodes((prev) =>
-      toFlowNodes(snapshot.nodes, snapshot.edges, prev, sizes, auto, tagColoring, ariaLabelOf),
+      toFlowNodes(
+        snapshot.nodes,
+        snapshot.edges,
+        prev,
+        sizes,
+        auto,
+        tagColoring,
+        ariaLabelOf,
+        hubs,
+      ),
     );
     setEdges((prev) => toFlowEdges(snapshot.edges, prev));
-  }, [graph.data, dragging, setNodes, setEdges, sizes, auto, tagColoring, t]);
+  }, [graph.data, dragging, setNodes, setEdges, sizes, auto, tagColoring, hubs, t]);
 
   const openNode = (id: string) => void navigate(`/nodes/${id}`);
   // Read-only devices (the phone) open a dot with one tap; a pan that started
@@ -486,6 +535,68 @@ function GraphCanvas() {
 
   const titleOf = (id: string) => nodes.find((n) => n.id === id)?.data.label ?? '?';
 
+  const toMenuNode = (n: KmFlowNode) => ({ id: n.id, title: n.data.label });
+  const selectedMenuNodes = () => nodes.filter((n) => n.selected).map(toMenuNode);
+  // Only links go straight away (undo brings them back). With dots selected React
+  // Flow would hand over all their links too: ask about the dots instead.
+  const onBeforeDelete: OnBeforeDelete<KmFlowNode, KmFlowEdge> = ({ nodes: dots }) => {
+    if (dots.length === 0) return Promise.resolve(true);
+    nodeMenu.askDelete(dots.map(toMenuNode));
+    return Promise.resolve(false);
+  };
+
+  const openEdgeMenu = (edge: KmFlowEdge, at: { clientX: number; clientY: number }) => {
+    edgeMenu.open(
+      {
+        id: edge.id,
+        name: edge.data?.name ?? '',
+        from: { id: edge.source, title: titleOf(edge.source) },
+        to: { id: edge.target, title: titleOf(edge.target) },
+        wikilink: edge.type === 'wikilink',
+      },
+      at.clientX,
+      at.clientY,
+    );
+  };
+
+  // Right-click on the empty canvas.
+  const [paneMenu, setPaneMenu] = useState<{ x: number; y: number } | null>(null);
+  const closePaneMenu = useCallback(() => {
+    setPaneMenu(null);
+  }, []);
+  const createNode = useCreateNode();
+  const bindings = useBindings();
+  const paneItems = (at: { x: number; y: number }): MenuItem[] => [
+    {
+      id: 'new',
+      label: t('paneMenu.newNode'),
+      disabled: createNode.isPending,
+      onSelect: () => {
+        createNode.mutate(
+          { title: t('sidebar.untitled'), position: flow.screenToFlowPosition(at) },
+          {
+            onSuccess: (node) => void navigate(`/nodes/${node.id}`, { state: NEW_NODE_STATE }),
+            onError: (error) => {
+              showToast(errorText(error));
+            },
+          },
+        );
+      },
+    },
+    {
+      id: 'fit',
+      label: t('cmd.fitView'),
+      keys: bindings.get('km.graph.fitView')?.[0],
+      separatorBefore: true,
+      onSelect: fitAll,
+    },
+    {
+      id: 'settings',
+      label: t('cmd.graphSettings'),
+      onSelect: () => runCommand('km.graph.toggleSettings'),
+    },
+  ];
+
   const closeDialog = () => {
     setPendingConnection(null);
     createEdge.reset();
@@ -512,166 +623,187 @@ function GraphCanvas() {
     >
       {nodeMenu.element}
       {edgeMenu.element}
+      {paneMenu && (
+        <ContextMenu
+          label={t('paneMenu.label')}
+          x={paneMenu.x}
+          y={paneMenu.y}
+          items={paneItems(paneMenu)}
+          onClose={closePaneMenu}
+        />
+      )}
       <GraphMarkers />
       <GraphHighlightContext value={highlight}>
         <EdgeRenameContext value={edgeRename}>
-          <ReactFlow<KmFlowNode, KmFlowEdge>
-            nodes={nodes}
-            edges={drawnEdges}
-            nodeTypes={nodeTypes}
-            edgeTypes={edgeTypes}
-            onNodeMouseEnter={(_event, node) => {
-              setHoveredId(node.id);
-            }}
-            onNodeMouseLeave={() => {
-              setHoveredId(null);
-            }}
-            // Loose: ending on *any* handle of another node connects (the dot's own
-            // grip included), so the whole dot and its label are a drop target.
-            nodesDraggable={!readOnly}
-            nodesConnectable={!readOnly}
-            deleteKeyCode={readOnly ? null : undefined}
-            connectionMode={ConnectionMode.Loose}
-            connectionRadius={40}
-            // Self-loops come from the node page; on the canvas a short drag from the
-            // grip would otherwise snap back onto the same node.
-            isValidConnection={(c) => c.source !== c.target}
-            // Stored position = circle centre, so it doesn't drift as the radius
-            // (which grows with link count) changes.
-            nodeOrigin={nodeOrigin}
-            connectionLineStyle={{ stroke: 'var(--graph-accent)', strokeWidth: 1.5 }}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={setPendingConnection}
-            onBeforeDelete={onlyEdges}
-            onEdgesDelete={(deleted) => {
-              for (const edge of deleted) deleteEdge.mutate(edge.id);
-            }}
-            onMoveStart={(event) => {
-              if (event) takeView(); // a pan or zoom by hand, not a fitView of ours
-            }}
-            onMoveEnd={(event, viewport) => {
-              // Only views the user chose: a fit of ours is redone anyway.
-              if (event) writeViewport(viewport);
-            }}
-            onNodeDragStart={(_event, _node, dragged) => {
-              takeView();
-              setDragging(true);
-              if (auto) {
-                forces.hold(dragged);
-                return;
-              }
-              dragOrigins.current = new Map(nodes.map((n) => [n.id, circleOf(n)]));
-              pushedNow.current = new Map();
-            }}
-            onNodeDrag={(_event, _node, dragged) => {
-              if (auto) forces.hold(dragged);
-              else nudge(dragged);
-            }}
-            onNodeDragStop={(_event, _node, dragged) => {
-              setDragging(false);
-              // Forces: the dot goes back to them; nothing is saved (see forceLayout.ts).
-              if (auto) {
-                forces.release();
-                return;
-              }
-              dragOrigins.current = null;
-              // The dragged dots and the ones they pushed, in one request.
-              const items = [
-                ...dragged.map((n) => ({ id: n.id, position: n.position })),
-                ...[...pushedNow.current].map(([id, position]) => ({ id, position })),
-              ];
-              pushedNow.current = new Map();
-              movePositions.mutate({ items }); // failures show in the panel below
-            }}
-            onNodeClick={(event, node) => {
-              if (readOnly && wasTap(event)) openNode(node.id);
-            }}
-            onNodeDoubleClick={(_event, node) => {
-              openNode(node.id);
-            }}
-            onEdgeDoubleClick={(_event, edge) => {
-              if (!readOnly && edge.type !== 'wikilink') setRenamingId(edge.id);
-            }}
-            onNodeContextMenu={(event, node) => {
-              event.preventDefault();
-              nodeMenu.open({ id: node.id, title: node.data.label }, event.clientX, event.clientY);
-            }}
-            onEdgeContextMenu={(event, edge) => {
-              event.preventDefault();
-              if (edge.type === 'wikilink') return;
-              edgeMenu.open(
-                {
-                  id: edge.id,
-                  name: edge.data?.name ?? '',
-                  from: { id: edge.source, title: titleOf(edge.source) },
-                  to: { id: edge.target, title: titleOf(edge.target) },
-                },
-                event.clientX,
-                event.clientY,
-              );
-            }}
-            {...(savedViewport ? { defaultViewport: savedViewport } : { fitView: true })}
-            fitViewOptions={fitViewOptions}
-            minZoom={0.1}
-          >
-            {/* A dotted floor under the dots (the main graph only, not the local one). */}
-            <Background variant={BackgroundVariant.Dots} color="var(--graph-grid)" gap={24} />
-            {/* Our own buttons: translated labels and shortcut tooltips. */}
-            <Controls
-              showZoom={false}
-              showFitView={false}
-              showInteractive={false}
-              aria-label={t('graph.controls')}
+          <EdgeMoveContext value={readOnly ? null : { move: moveEdge, onStart: takeView }}>
+            <ReactFlow<KmFlowNode, KmFlowEdge>
+              nodes={nodes}
+              edges={drawnEdges}
+              nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
+              onNodeMouseEnter={(_event, node) => {
+                setHoveredId(node.id);
+              }}
+              onNodeMouseLeave={() => {
+                setHoveredId(null);
+              }}
+              // Loose: ending on *any* handle of another node connects (the dot's own
+              // grip included), so the whole dot and its label are a drop target.
+              nodesDraggable={!readOnly}
+              nodesConnectable={!readOnly}
+              deleteKeyCode={readOnly ? null : DELETE_KEYS}
+              connectionMode={ConnectionMode.Loose}
+              connectionRadius={40}
+              // Self-loops come from the node page; on the canvas a short drag from the
+              // grip would otherwise snap back onto the same node.
+              isValidConnection={(c) => c.source !== c.target}
+              // Stored position = circle centre, so it doesn't drift as the radius
+              // (which grows with link count) changes.
+              nodeOrigin={nodeOrigin}
+              connectionLineStyle={{ stroke: 'var(--graph-accent)', strokeWidth: 1.5 }}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={setPendingConnection}
+              onBeforeDelete={onBeforeDelete}
+              onEdgesDelete={(deleted) => {
+                deleteLinks(deleted.map((e) => ({ id: e.id, name: e.data?.name ?? '' })));
+              }}
+              onMoveStart={(event) => {
+                if (event) takeView(); // a pan or zoom by hand, not a fitView of ours
+              }}
+              onMoveEnd={(event, viewport) => {
+                // Only views the user chose: a fit of ours is redone anyway.
+                if (event) writeViewport(viewport);
+              }}
+              onNodeDragStart={(_event, _node, dragged) => {
+                takeView();
+                setDragging(true);
+                if (auto) {
+                  forces.hold(dragged);
+                  return;
+                }
+                dragOrigins.current = new Map(nodes.map((n) => [n.id, circleOf(n)]));
+                pushedNow.current = new Map();
+              }}
+              onNodeDrag={(_event, _node, dragged) => {
+                if (auto) forces.hold(dragged);
+                else nudge(dragged);
+              }}
+              onNodeDragStop={(_event, _node, dragged) => {
+                setDragging(false);
+                // Forces: the dot goes back to them; nothing is saved (see forceLayout.ts).
+                if (auto) {
+                  forces.release();
+                  return;
+                }
+                dragOrigins.current = null;
+                // The dragged dots and the ones they pushed, in one request.
+                const items = [
+                  ...dragged.map((n) => ({ id: n.id, position: n.position })),
+                  ...[...pushedNow.current].map(([id, position]) => ({ id, position })),
+                ];
+                pushedNow.current = new Map();
+                movePositions.mutate({ items }); // failures show in the panel below
+              }}
+              onNodeClick={(event, node) => {
+                if (readOnly && wasTap(event)) openNode(node.id);
+              }}
+              onNodeDoubleClick={(_event, node) => {
+                openNode(node.id);
+              }}
+              onEdgeDoubleClick={(_event, edge) => {
+                if (!readOnly && edge.type !== 'wikilink') setRenamingId(edge.id);
+              }}
+              onNodeContextMenu={(event, node) => {
+                event.preventDefault();
+                const group = node.selected === true ? selectedMenuNodes() : [];
+                nodeMenu.open(toMenuNode(node), event.clientX, event.clientY, group);
+              }}
+              // A box selection lies over its dots and takes their clicks.
+              onSelectionContextMenu={(event, selected) => {
+                event.preventDefault();
+                const [first] = selected;
+                if (!first) return;
+                nodeMenu.open(
+                  toMenuNode(first),
+                  event.clientX,
+                  event.clientY,
+                  selected.map(toMenuNode),
+                );
+              }}
+              onPaneContextMenu={(event) => {
+                event.preventDefault();
+                const id = edgeIdAt(event.currentTarget as Element, event.clientX, event.clientY);
+                const edge = drawnEdges.find((e) => e.id === id);
+                if (edge) openEdgeMenu(edge, event);
+                else if (!readOnly) setPaneMenu({ x: event.clientX, y: event.clientY });
+              }}
+              onEdgeContextMenu={(event, edge) => {
+                event.preventDefault();
+                openEdgeMenu(edge, event);
+              }}
+              {...(savedViewport ? { defaultViewport: savedViewport } : { fitView: true })}
+              fitViewOptions={fitViewOptions}
+              minZoom={0.1}
             >
-              <ControlButton aria-label={t('cmd.zoomIn')} {...zoomInTip} onClick={zoomIn}>
-                <svg viewBox="0 0 12 12" aria-hidden="true">
-                  <path d="M5 0h2v5h5v2H7v5H5V7H0V5h5z" />
-                </svg>
-              </ControlButton>
-              <ControlButton aria-label={t('cmd.zoomOut')} {...zoomOutTip} onClick={zoomOut}>
-                <svg viewBox="0 0 12 12" aria-hidden="true">
-                  <path d="M0 5h12v2H0z" />
-                </svg>
-              </ControlButton>
-              <ControlButton aria-label={t('cmd.fitView')} {...fitTip} onClick={fitAll}>
-                <svg viewBox="0 0 12 12" aria-hidden="true">
-                  <path d="M0 0h4v1.5H1.5V4H0zm8 0h4v4h-1.5V1.5H8zM0 8h1.5v2.5H4V12H0zm10.5 0H12v4H8v-1.5h2.5z" />
-                </svg>
-              </ControlButton>
-            </Controls>
-            <MiniMap<KmFlowNode>
-              pannable
-              zoomable
-              nodeColor={(n) => n.data.color}
-              nodeBorderRadius={999}
-              bgColor="var(--minimap-bg)"
-              maskColor="var(--minimap-mask)"
-            />
-            {/* One stacked panel: separate panels overlap (and steal taps) on narrow screens. */}
-            <Panel position="top-left" className="graph-panel">
-              {!readOnly && <NewNodeForm />}
-              {graph.isError && <p className="error">{errorText(graph.error)}</p>}
-              {movePositions.isError && (
-                <p className="error">
-                  {t('graph.savePositionFailed', { error: errorText(movePositions.error) })}
-                </p>
-              )}
-              {updateEdge.isError && (
-                <p className="error">
-                  {t('graph.renameLinkFailed', { error: errorText(updateEdge.error) })}
-                </p>
-              )}
-              {deleteEdge.isError && (
-                <p className="error">
-                  {t('graph.deleteLinkFailed', { error: errorText(deleteEdge.error) })}
-                </p>
-              )}
-              {graph.data?.nodes.length === 0 && (
-                <EmptyState text="graph.empty" readOnlyText="graph.emptyReadOnly" />
-              )}
-            </Panel>
-          </ReactFlow>
+              {/* A dotted floor under the dots (the main graph only, not the local one). */}
+              <Background variant={BackgroundVariant.Dots} color="var(--graph-grid)" gap={24} />
+              {/* Our own buttons: translated labels and shortcut tooltips. */}
+              <Controls
+                showZoom={false}
+                showFitView={false}
+                showInteractive={false}
+                aria-label={t('graph.controls')}
+              >
+                <ControlButton aria-label={t('cmd.zoomIn')} {...zoomInTip} onClick={zoomIn}>
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M5 0h2v5h5v2H7v5H5V7H0V5h5z" />
+                  </svg>
+                </ControlButton>
+                <ControlButton aria-label={t('cmd.zoomOut')} {...zoomOutTip} onClick={zoomOut}>
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M0 5h12v2H0z" />
+                  </svg>
+                </ControlButton>
+                <ControlButton aria-label={t('cmd.fitView')} {...fitTip} onClick={fitAll}>
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <path d="M0 0h4v1.5H1.5V4H0zm8 0h4v4h-1.5V1.5H8zM0 8h1.5v2.5H4V12H0zm10.5 0H12v4H8v-1.5h2.5z" />
+                  </svg>
+                </ControlButton>
+              </Controls>
+              <MiniMap<KmFlowNode>
+                pannable
+                zoomable
+                nodeColor={(n) => n.data.color}
+                nodeBorderRadius={999}
+                bgColor="var(--minimap-bg)"
+                maskColor="var(--minimap-mask)"
+              />
+              {/* One stacked panel: separate panels overlap (and steal taps) on narrow screens. */}
+              <Panel position="top-left" className="graph-panel">
+                {!readOnly && <NewNodeForm />}
+                {graph.isError && <p className="error">{errorText(graph.error)}</p>}
+                {movePositions.isError && (
+                  <p className="error">
+                    {t('graph.savePositionFailed', { error: errorText(movePositions.error) })}
+                  </p>
+                )}
+                {updateEdge.isError && (
+                  <p className="error">
+                    {t('graph.renameLinkFailed', { error: errorText(updateEdge.error) })}
+                  </p>
+                )}
+                {deleteError && (
+                  <p className="error">
+                    {t('graph.deleteLinkFailed', { error: errorText(deleteError) })}
+                  </p>
+                )}
+                {graph.data?.nodes.length === 0 && (
+                  <EmptyState text="graph.empty" readOnlyText="graph.emptyReadOnly" />
+                )}
+              </Panel>
+            </ReactFlow>
+          </EdgeMoveContext>
         </EdgeRenameContext>
       </GraphHighlightContext>
 

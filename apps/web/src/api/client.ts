@@ -1,4 +1,5 @@
 import type {
+  RestoreInput,
   ApiErrorBody,
   CreateEdgeInput,
   CreateNodeInput,
@@ -92,7 +93,8 @@ export const api = {
     create: (input: CreateNodeInput) => request<GraphNode>('POST', '/nodes', input),
     update: (id: string, patch: UpdateNodeInput) =>
       request<GraphNode>('PATCH', `/nodes/${id}`, patch),
-    remove: (id: string) => request<undefined>('DELETE', `/nodes/${id}`),
+    /** Several in one transaction; ones already gone are skipped. */
+    remove: (ids: string[]) => request<undefined>('POST', '/nodes/delete', { ids }),
     edges: (id: string) => request<NodeEdges>('GET', `/nodes/${id}/edges`),
     /** The node's neighbourhood within `depth` links, both ways (link check). */
     localGraph: (id: string, depth: number) =>
@@ -111,8 +113,11 @@ export const api = {
   edges: {
     create: (input: CreateEdgeInput) => request<Edge>('POST', '/edges', input),
     update: (id: string, patch: UpdateEdgeInput) => request<Edge>('PATCH', `/edges/${id}`, patch),
-    remove: (id: string) => request<undefined>('DELETE', `/edges/${id}`),
+    /** Several in one transaction; ones already gone are skipped. */
+    remove: (ids: string[]) => request<undefined>('POST', '/edges/delete', { ids }),
   },
+  /** Undo of deletes. */
+  restore: (input: RestoreInput) => request<undefined>('POST', '/restore', input),
   graph: () => request<GraphSnapshot>('GET', '/graph'),
   relations: () => request<string[]>('GET', '/relations'),
   tags: {

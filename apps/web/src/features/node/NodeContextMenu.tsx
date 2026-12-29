@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { api, ApiError } from '../../api/client';
-import { keys, useDeleteNode, useGraph, useTagLink, useUpdateNode } from '../../api/queries';
+import { api } from '../../api/client';
+import { keys, useDeleteNodes, useGraph, useTagLink, useUpdateNode } from '../../api/queries';
 import { useBindings } from '../../commands/keybindingStore';
 import { openQuickPick } from '../../commands/quickInputStore';
 import { ContextMenu, type MenuItem } from '../../components/ContextMenu';
@@ -10,6 +10,7 @@ import { showToast } from '../../components/toast';
 import { useI18n } from '../../i18n/context';
 import { useReadOnly } from '../readOnly';
 import { useTagIndex } from '../tags/useTagIndex';
+import { useUndoToast } from '../undo/useUndo';
 import { NEW_NODE_STATE } from './navState';
 
 export interface MenuNode {
@@ -40,7 +41,10 @@ export function revealNodeId(state: unknown): string | null {
 const READ_ONLY_ITEMS = new Set(['open', 'reveal', 'copy-title', 'copy-link']);
 
 export function useNodeContextMenu(): {
-  open: (node: MenuNode, x: number, y: number) => void;
+  /** `group`: the selected nodes it is one of; with several, the menu is for all of them. */
+  open: (node: MenuNode, x: number, y: number, group?: readonly MenuNode[]) => void;
+  /** Asks, then deletes them (the graph's Delete key). */
+  askDelete: (nodes: readonly MenuNode[]) => void;
   element: ReactNode;
 } {
   const { t, errorText } = useI18n();
@@ -49,20 +53,32 @@ export function useNodeContextMenu(): {
   const qc = useQueryClient();
   const index = useTagIndex();
   const link = useTagLink('nodes');
-  const deleteNode = useDeleteNode();
+  const deleteNodes = useDeleteNodes();
+  const deleted = useUndoToast();
   const updateNode = useUpdateNode();
   const graphNodes = useGraph().data?.nodes;
   const bindings = useBindings();
   const readOnly = useReadOnly();
-  const [menu, setMenu] = useState<{ node: MenuNode; x: number; y: number } | null>(null);
-  const [confirming, setConfirming] = useState<MenuNode | null>(null);
+  const [menu, setMenu] = useState<{
+    node: MenuNode;
+    group: readonly MenuNode[];
+    x: number;
+    y: number;
+  } | null>(null);
+  const [confirming, setConfirming] = useState<readonly MenuNode[] | null>(null);
 
   const close = useCallback(() => {
     setMenu(null);
   }, []);
-  const open = useCallback((node: MenuNode, x: number, y: number) => {
-    setMenu({ node, x, y });
-  }, []);
+  const open = useCallback(
+    (node: MenuNode, x: number, y: number, group: readonly MenuNode[] = []) => {
+      setMenu({ node, group, x, y });
+    },
+    [],
+  );
+  const askDelete = (nodes: readonly MenuNode[]) => {
+    if (!readOnly && nodes.length > 0) setConfirming(nodes);
+  };
 
   const pickTags = async (node: MenuNode) => {
     try {
@@ -184,65 +200,84 @@ export function useNodeContextMenu(): {
       danger: true,
       separatorBefore: true,
       onSelect: () => {
-        setConfirming(node);
+        askDelete([node]);
       },
     },
   ];
+
+  const groupItems = (group: readonly MenuNode[]): MenuItem[] => [
+    {
+      id: 'delete',
+      label: t('nodeMenu.deleteMany', { count: group.length }),
+      danger: true,
+      onSelect: () => {
+        askDelete(group);
+      },
+    },
+  ];
+  const forGroup = menu !== null && menu.group.length > 1 && !readOnly;
 
   const element = (
     <>
       {menu && (
         <ContextMenu
-          label={t('nodeMenu.label', { title: menu.node.title })}
+          label={
+            forGroup
+              ? t('nodeMenu.labelMany', { count: menu.group.length })
+              : t('nodeMenu.label', { title: menu.node.title })
+          }
           x={menu.x}
           y={menu.y}
-          items={items(menu.node)}
+          items={forGroup ? groupItems(menu.group) : items(menu.node)}
           onClose={close}
         />
       )}
       {confirming && (
         <ConfirmDelete
-          node={confirming}
-          pending={deleteNode.isPending}
-          error={deleteNode.isError ? errorText(deleteNode.error) : null}
+          nodes={confirming}
+          pending={deleteNodes.isPending}
+          error={deleteNodes.isError ? errorText(deleteNodes.error) : null}
           onCancel={() => {
-            deleteNode.reset();
+            deleteNodes.reset();
             setConfirming(null);
           }}
           onConfirm={() => {
-            const done = () => {
-              setConfirming(null);
-              showToast(t('nodeMenu.deleted', { title: confirming.title }));
-              if (location.pathname === `/nodes/${confirming.id}`) void navigate('/');
-            };
-            deleteNode.mutate(confirming.id, {
-              onSuccess: done,
-              // Already deleted (another tab/device): that is what was asked for.
-              onError: (err) => {
-                if (err instanceof ApiError && err.status === 404) {
-                  deleteNode.reset();
-                  void qc.invalidateQueries({ queryKey: keys.nodes });
-                  void qc.invalidateQueries({ queryKey: keys.graph });
-                  done();
-                }
+            const ids = confirming.map((n) => n.id);
+            const only = confirming.length === 1 ? confirming[0] : undefined;
+            // Not mutate's own onSuccess: on the deleted note's page (its local graph)
+            // this menu is gone by then, and TanStack would skip the callback.
+            void deleteNodes.mutateAsync(ids).then(
+              () => {
+                setConfirming(null);
+                deleted(
+                  only
+                    ? t('nodeMenu.deleted', { title: only.title })
+                    : t('nodeMenu.deletedMany', { count: ids.length }),
+                  {
+                    what: { nodes: ids },
+                    name: only?.title ?? t('nodeMenu.manyNodes', { count: ids.length }),
+                  },
+                );
+                if (ids.some((id) => location.pathname === `/nodes/${id}`)) void navigate('/');
               },
-            });
+              () => undefined, // shown in the dialog
+            );
           }}
         />
       )}
     </>
   );
-  return { open, element };
+  return { open, askDelete, element };
 }
 
 function ConfirmDelete({
-  node,
+  nodes,
   pending,
   error,
   onCancel,
   onConfirm,
 }: {
-  node: MenuNode;
+  nodes: readonly MenuNode[];
   pending: boolean;
   error: string | null;
   onCancel: () => void;
@@ -267,7 +302,11 @@ function ConfirmDelete({
         onCancel();
       }}
     >
-      <p>{t('nodeMenu.deleteConfirm', { title: node.title })}</p>
+      <p>
+        {nodes.length === 1
+          ? t('nodeMenu.deleteConfirm', { title: nodes[0]?.title ?? '' })
+          : t('nodeMenu.deleteManyConfirm', { count: nodes.length })}
+      </p>
       {error && <p className="error">{error}</p>}
       <div className="dialog-actions">
         <button type="button" onClick={onCancel}>

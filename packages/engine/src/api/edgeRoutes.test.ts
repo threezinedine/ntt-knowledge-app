@@ -77,10 +77,32 @@ describe('edges API', () => {
     expect(clash.status).toBe(409);
   });
 
-  it('rejects changing endpoints via PATCH', async () => {
-    const edge = (await link(a.id, b.id, 'R')).body;
-    const res = await t.request('PATCH', `/api/edges/${edge.id}`, { toId: a.id });
-    expect(res.status).toBe(400);
+  it('moves an end to another node; name, props and id stay', async () => {
+    const c = (await t.request<GraphNode>('POST', '/api/nodes', { title: 'C' })).body;
+    const edge = (
+      await t.request<Edge>('POST', '/api/edges', {
+        fromId: a.id,
+        toId: b.id,
+        name: 'R',
+        props: { k: 1 },
+      })
+    ).body;
+    const moved = await t.request<Edge>('PATCH', `/api/edges/${edge.id}`, { toId: c.id });
+    expect(moved.status).toBe(200);
+    expect(moved.body).toMatchObject({
+      id: edge.id,
+      fromId: a.id,
+      toId: c.id,
+      name: 'R',
+      props: { k: 1 },
+    });
+    expect(moved.body.updatedAt).toBeGreaterThan(edge.updatedAt);
+
+    // Not onto a link that is there already, nor to a node that isn't.
+    await t.request('POST', '/api/edges', { fromId: a.id, toId: b.id, name: 'R' });
+    expect((await t.request('PATCH', `/api/edges/${edge.id}`, { toId: b.id })).status).toBe(409);
+    const gone = crypto.randomUUID();
+    expect((await t.request('PATCH', `/api/edges/${edge.id}`, { fromId: gone })).status).toBe(404);
   });
 
   it('exposes the graph snapshot and distinct relation names', async () => {

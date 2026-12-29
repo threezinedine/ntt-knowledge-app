@@ -9,6 +9,7 @@ import type {
   GraphSnapshot,
   NodePositionsInput,
   NodeSearchHit,
+  RestoreInput,
   ReviewAnswerInput,
   SyncConnectInput,
   SyncExportInput,
@@ -401,17 +402,29 @@ export function useMovePositions() {
   });
 }
 
-export function useDeleteNode() {
+export function useDeleteNodes() {
   const qc = useQueryClient();
   const invalidate = useInvalidateGraph({ exp: true });
   return useMutation({
-    mutationFn: (id: string) => api.nodes.remove(id),
-    onSuccess: async (_, id) => {
-      qc.removeQueries({ queryKey: keys.node(id) });
-      qc.removeQueries({ queryKey: keys.whys(id) });
+    mutationFn: (ids: string[]) => api.nodes.remove(ids),
+    onSuccess: async (_, ids) => {
+      for (const id of ids) {
+        qc.removeQueries({ queryKey: keys.node(id) });
+        qc.removeQueries({ queryKey: keys.whys(id) });
+      }
       await invalidate();
     },
   });
+}
+
+/** Undo of deletes. Plain callback, not a mutation: whoever offered it may be gone by then. */
+export function useRestore() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateGraph({ exp: true });
+  return async (input: RestoreInput): Promise<void> => {
+    await api.restore(input);
+    await Promise.all([invalidate(), qc.invalidateQueries({ queryKey: keys.tags })]);
+  };
 }
 
 /**
@@ -456,7 +469,7 @@ export function useCreateEdge() {
 }
 
 export function useUpdateEdge() {
-  const invalidate = useInvalidateGraph();
+  const invalidate = useInvalidateGraph({ exp: true }); // a moved end earns elsewhere
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: UpdateEdgeInput }) =>
       api.edges.update(id, patch),
@@ -464,10 +477,13 @@ export function useUpdateEdge() {
   });
 }
 
-export function useDeleteEdge() {
+export function useDeleteEdges() {
   const invalidate = useInvalidateGraph({ exp: true });
   // onSettled: the canvas removes the edge optimistically, so resync on failure too.
-  return useMutation({ mutationFn: (id: string) => api.edges.remove(id), onSettled: invalidate });
+  return useMutation({
+    mutationFn: (ids: string[]) => api.edges.remove(ids),
+    onSettled: invalidate,
+  });
 }
 
 export function useCreateTag() {

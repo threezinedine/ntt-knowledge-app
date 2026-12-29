@@ -109,11 +109,16 @@ export function createEdgeRepository(
      VALUES (:id, :from_id, :to_id, :name, :props, :created_at, :updated_at)`,
   );
   const updateRow = db.prepare(
-    `UPDATE edges SET name = :name, props = :props, updated_at = :updated_at
+    `UPDATE edges SET from_id = :from_id, to_id = :to_id, name = :name, props = :props, updated_at = :updated_at
       WHERE id = :id AND deleted_at IS NULL`,
   );
   const softDelete = db.prepare(
     'UPDATE edges SET deleted_at = :ts, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id AND deleted_at IS NULL',
+  );
+
+  const selectAny = db.prepare(`SELECT ${EDGE_COLUMNS}, deleted_at FROM edges WHERE id = ?`);
+  const restoreRow = db.prepare(
+    'UPDATE edges SET deleted_at = NULL, updated_at = MAX(updated_at + 1, :ts) WHERE id = :id',
   );
 
   function get(id: string): Edge | undefined {
@@ -179,14 +184,26 @@ export function createEdgeRepository(
         if (!existing) throw new NotFoundError('Edge', id);
         const next: Edge = {
           ...existing,
+          fromId: patch.fromId ?? existing.fromId,
+          toId: patch.toId ?? existing.toId,
           name: patch.name ?? existing.name,
           props: patch.props ?? existing.props,
           updatedAt: nextTimestamp(now, existing.updatedAt),
         };
-        if (next.name === existing.name && sameJson(next.props, existing.props)) return existing;
+        const moved = next.fromId !== existing.fromId || next.toId !== existing.toId;
+        if (!moved && next.name === existing.name && sameJson(next.props, existing.props)) {
+          return existing;
+        }
+        if (moved) {
+          for (const end of [next.fromId, next.toId]) {
+            if (!nodes.exists(end)) throw new NotFoundError('Node', end);
+          }
+        }
         try {
           updateRow.run({
             id,
+            from_id: next.fromId,
+            to_id: next.toId,
             name: next.name,
             props: JSON.stringify(next.props),
             updated_at: next.updatedAt,
@@ -202,6 +219,33 @@ export function createEdgeRepository(
     remove(id: string): void {
       const { changes } = softDelete.run({ id, ts: now() });
       if (changes === 0) throw new NotFoundError('Edge', id);
+    },
+
+    /** Several at once; ones already gone are skipped. */
+    removeMany(ids: readonly string[]): void {
+      transaction(db, () => {
+        const ts = now();
+        for (const id of ids) softDelete.run({ id, ts });
+      });
+    },
+
+    /** Undoes deletes. A link that is there, or drawn again meanwhile, is left alone. */
+    restore(ids: readonly string[]): void {
+      transaction(db, () => {
+        for (const id of ids) {
+          const row = selectAny.get(id) as (EdgeRow & { deleted_at: number | null }) | undefined;
+          if (!row) throw new NotFoundError('Edge', id);
+          if (row.deleted_at === null) continue;
+          for (const end of [row.from_id, row.to_id]) {
+            if (!nodes.exists(end)) throw new NotFoundError('Node', end);
+          }
+          try {
+            restoreRow.run({ id, ts: now() });
+          } catch (error) {
+            if (!isUniqueViolation(error)) throw error;
+          }
+        }
+      });
     },
   };
 }
