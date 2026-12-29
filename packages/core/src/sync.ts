@@ -30,6 +30,7 @@ const nullableMs = z.number().int().nullable();
 export const snapshotRowSchemas = {
   nodes: z.strictObject({
     id: text,
+    /** No longer used (new nodes hold 'note'); kept so every version keeps its hash and older apps read it. */
     type: text,
     title: text,
     content: text,

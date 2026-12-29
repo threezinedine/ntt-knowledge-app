@@ -16,7 +16,6 @@ export interface SearchSnippet {
 /** GET /api/nodes/search: a note that has every word of the query. */
 export interface NodeSearchHit {
   id: string;
-  type: string;
   title: string;
   /** null when the title alone has every word. */
   snippet: SearchSnippet | null;

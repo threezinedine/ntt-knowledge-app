@@ -6,7 +6,6 @@ import {
   degreeRange,
   PARALLEL_EDGE_SPACING,
   radiusForDegree,
-  typeColors,
   type EdgeLane,
   type RadiusSizes,
 } from './graphGeometry';
@@ -14,7 +13,6 @@ import type { TagColoringResult } from './tagColoring';
 
 export interface KmNodeData extends Record<string, unknown> {
   label: string;
-  nodeType: string;
   radius: number;
   /** How many links touch it (a self-loop counts twice), for its accessible name. */
   links: number;
@@ -102,10 +100,10 @@ export function toFlowNodes(
   sizes: RadiusSizes = DEFAULT_SIZES,
   /** Dots on the canvas stay where they are (the forces place them, not the server). */
   keepPositions = false,
-  /** The graph's tag colours: replace the type colour where they reach. */
+  /** The graph's tag colours: replace the grey where they reach. */
   tagColors?: TagColoringResult,
   /**
-   * The dot's accessible name ("Rust, note, 3 links"), set on React Flow's
+   * The dot's accessible name ("Rust, links: 3"), set on React Flow's
    * focusable node wrapper.
    */
   ariaLabelOf?: (data: KmNodeData) => string,
@@ -113,7 +111,6 @@ export function toFlowNodes(
   const prevById = new Map(previous.map((n) => [n.id, n]));
   const degree = degrees(edges);
   const range = degreeRange(degree);
-  const colors = typeColors(nodes.map((n) => n.type));
   let unplaced = 0;
   return nodes.map((node): KmFlowNode => {
     const prev = prevById.get(node.id);
@@ -122,10 +119,9 @@ export function toFlowNodes(
     const stay = prev !== undefined && (dragging || keepPositions);
     const data: KmNodeData = {
       label: node.title,
-      nodeType: node.type,
       radius: radiusForDegree(degree.get(node.id) ?? 0, range, sizes),
       links: degree.get(node.id) ?? 0,
-      color: tagColors?.colors.get(node.id) ?? colors.get(node.type) ?? DEFAULT_NODE_COLOR,
+      color: tagColors?.colors.get(node.id) ?? DEFAULT_NODE_COLOR,
       hub: tagColors?.hubs.has(node.id) ?? false,
     };
     return {

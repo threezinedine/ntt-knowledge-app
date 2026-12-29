@@ -6,7 +6,6 @@ import { createNodeInputSchema, updateNodeInputSchema } from './node.js';
 describe('createNodeInputSchema', () => {
   it('applies defaults and trims the title', () => {
     expect(createNodeInputSchema.parse({ title: '  Hello  ' })).toEqual({
-      type: 'note',
       title: 'Hello',
       content: '',
       props: {},

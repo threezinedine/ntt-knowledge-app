@@ -71,33 +71,8 @@ export function degreeRange(degree: ReadonlyMap<string, number>): DegreeRange {
   return { min: Number.isFinite(min) ? min : 0, max };
 }
 
-/**
- * Plain notes stay neutral grey; other types get palette colours.
- * Trade-off (deliberate): colours are *distinct* for up to 8 types present,
- * not *stable*. Adding/removing a type can shift others. Hashing would be
- * stable but collides often; a persisted type→colour map is the real fix.
- */
+/** A dot no tag colour reaches (graph settings, tagColoring.ts). */
 export const DEFAULT_NODE_COLOR = '#a3a3a3';
-const TYPE_PALETTE = [
-  '#e0af68',
-  '#9ece6a',
-  '#7dcfff',
-  '#f7768e',
-  '#bb9af7',
-  '#ff9e64',
-  '#73daca',
-  '#2ac3de',
-] as const;
-
-/** Distinct palette colours for the non-note types present, assigned in sorted order. */
-export function typeColors(types: Iterable<string>): Map<string, string> {
-  const distinct = [...new Set(types)].filter((t) => t !== 'note').sort();
-  const colors = new Map<string, string>([['note', DEFAULT_NODE_COLOR]]);
-  distinct.forEach((type, i) => {
-    colors.set(type, TYPE_PALETTE[i % TYPE_PALETTE.length] ?? DEFAULT_NODE_COLOR);
-  });
-  return colors;
-}
 
 /** Gap between parallel edges of the same node pair, in flow units. */
 export const PARALLEL_EDGE_SPACING = 28;

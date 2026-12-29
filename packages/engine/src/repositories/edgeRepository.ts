@@ -29,7 +29,6 @@ interface EdgeRow {
 
 interface EdgeNeighborRow extends EdgeRow {
   n_id: string;
-  n_type: string;
   n_title: string;
   n_pos_x: number | null;
   n_pos_y: number | null;
@@ -49,7 +48,6 @@ const toEdgeWithNeighbor = (row: EdgeNeighborRow): EdgeWithNeighbor => ({
   edge: toEdge(row),
   neighbor: {
     id: row.n_id,
-    type: row.n_type,
     title: row.n_title,
     position:
       row.n_pos_x === null || row.n_pos_y === null ? null : { x: row.n_pos_x, y: row.n_pos_y },
@@ -60,8 +58,7 @@ const EDGE_COLUMNS = 'id, from_id, to_id, name, props, created_at, updated_at';
 const E_COLUMNS = EDGE_COLUMNS.split(', ')
   .map((c) => `e.${c}`)
   .join(', ');
-const NEIGHBOR_COLUMNS =
-  'n.id AS n_id, n.type AS n_type, n.title AS n_title, l.pos_x AS n_pos_x, l.pos_y AS n_pos_y';
+const NEIGHBOR_COLUMNS = 'n.id AS n_id, n.title AS n_title, l.pos_x AS n_pos_x, l.pos_y AS n_pos_y';
 
 export type EdgeRepository = ReturnType<typeof createEdgeRepository>;
 

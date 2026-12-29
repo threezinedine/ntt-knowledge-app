@@ -21,7 +21,6 @@ describe('nodes API', () => {
     const node = await createNode('First');
     expect(node).toMatchObject({
       title: 'First',
-      type: 'note',
       content: '',
       props: {},
       position: null,
@@ -77,7 +76,6 @@ describe('nodes API', () => {
     expect(graph[0]?.snippet).toBeNull();
     expect(graph[1]).toEqual({
       id: maps.id,
-      type: 'note',
       title: 'Bản đồ',
       snippet: { before: 'Con đường là một **', match: 'graph', after: '**.' },
     });
@@ -88,6 +86,19 @@ describe('nodes API', () => {
     expect((await search('%')).map((n) => n.title)).toEqual(['100% done']);
     expect((await t.request('GET', '/api/nodes/search?q=%20')).status).toBe(400);
     expect((await t.request('GET', '/api/nodes?q=graph')).status).toBe(400);
+  });
+
+  it('has no types, and leaves an old one in the database alone', async () => {
+    const node = await createNode('CPU');
+    expect(node).not.toHaveProperty('type');
+    const stored = () => t.db.prepare('SELECT type FROM nodes').get();
+    expect(stored()).toEqual({ type: 'note' });
+    // From before types were removed: an edit changes only what it names.
+    t.db.prepare("UPDATE nodes SET type = 'concept'").run();
+    await t.request('PATCH', `/api/nodes/${node.id}`, { title: 'The CPU' });
+    expect(stored()).toEqual({ type: 'concept' });
+    const res = await t.request('PATCH', `/api/nodes/${node.id}`, { type: 'x' });
+    expect(res.status).toBe(400);
   });
 
   it('lists most recently updated first', async () => {

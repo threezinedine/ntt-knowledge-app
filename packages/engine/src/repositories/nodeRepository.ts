@@ -18,7 +18,6 @@ import { parseTagIds, tagIdsSubquery, type TagLinkRepository } from './tagLinkRe
 
 interface NodeRow {
   id: string;
-  type: string;
   title: string;
   content: string;
   props: string;
@@ -29,16 +28,15 @@ interface NodeRow {
   tag_ids: string;
 }
 
-type SummaryRow = Pick<NodeRow, 'id' | 'type' | 'title' | 'pos_x' | 'pos_y'>;
+type SummaryRow = Pick<NodeRow, 'id' | 'title' | 'pos_x' | 'pos_y'>;
 
 const toPosition = (row: Pick<NodeRow, 'pos_x' | 'pos_y'>): Position | null =>
   row.pos_x === null || row.pos_y === null ? null : { x: row.pos_x, y: row.pos_y };
 
-type SearchRow = Pick<GraphNode, 'id' | 'type' | 'title' | 'content'>;
+type SearchRow = Pick<GraphNode, 'id' | 'title' | 'content'>;
 
 const toSummary = (row: SummaryRow): NodeSummary => ({
   id: row.id,
-  type: row.type,
   title: row.title,
   position: toPosition(row),
 });
@@ -54,7 +52,7 @@ const toNode = (row: NodeRow): GraphNode => ({
 
 /** Nodes joined with their (optional) canvas layout and live tag ids. */
 const SELECT_NODE = `
-  SELECT n.id, n.type, n.title, n.content, n.props, l.pos_x, l.pos_y, n.created_at, n.updated_at,
+  SELECT n.id, n.title, n.content, n.props, l.pos_x, l.pos_y, n.created_at, n.updated_at,
          ${tagIdsSubquery('nodes', 'n.id')} AS tag_ids
     FROM nodes n LEFT JOIN node_layouts l ON l.node_id = n.id`;
 
@@ -65,13 +63,19 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
   const selectAllNodes = db.prepare(
     `${SELECT_NODE} WHERE n.deleted_at IS NULL ORDER BY n.title COLLATE NOCASE, n.id`,
   );
+  const selectList = db.prepare(
+    `${SELECT_NODE} WHERE n.deleted_at IS NULL
+     ORDER BY n.updated_at DESC, n.id DESC LIMIT :limit`,
+  );
+  // The `type` column is a leftover: note types were removed, but it stays in every
+  // snapshot (@km/core sync.ts). Only snapshots read it; an old node keeps its value.
   const insert = db.prepare(
     `INSERT INTO nodes (id, type, title, content, content_words, props, created_at, updated_at)
-     VALUES (:id, :type, :title, :content, :words, :props, :ts, :ts)`,
+     VALUES (:id, 'note', :title, :content, :words, :props, :ts, :ts)`,
   );
   const updateRow = db.prepare(
     `UPDATE nodes
-        SET type = :type, title = :title, content = :content, props = :props, updated_at = :updated_at,
+        SET title = :title, content = :content, props = :props, updated_at = :updated_at,
             content_words = COALESCE(:words, content_words)
       WHERE id = :id AND deleted_at IS NULL`,
   );
@@ -97,13 +101,13 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
       WHERE (node_id = :id OR other_node_id = :id) AND deleted_at IS NULL`,
   );
   const selectAllSummaries = db.prepare(
-    `SELECT n.id, n.type, n.title, l.pos_x, l.pos_y
+    `SELECT n.id, n.title, l.pos_x, l.pos_y
        FROM nodes n LEFT JOIN node_layouts l ON l.node_id = n.id
       WHERE n.deleted_at IS NULL ORDER BY n.id`,
   );
 
   const selectSearchable = db.prepare(
-    `SELECT id, type, title, content FROM nodes
+    `SELECT id, title, content FROM nodes
       WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC`,
   );
 
@@ -138,15 +142,7 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
 
     /** Most recently *edited* first (layout moves don't count). */
     list(query: NodeListQuery): GraphNode[] {
-      const where = ['n.deleted_at IS NULL'];
-      const params: Record<string, string | number> = { limit: query.limit };
-      if (query.type) {
-        where.push('n.type = :type');
-        params.type = query.type;
-      }
-      const sql = `${SELECT_NODE} WHERE ${where.join(' AND ')}
-                   ORDER BY n.updated_at DESC, n.id DESC LIMIT :limit`;
-      return (db.prepare(sql).all(params) as unknown as NodeRow[]).map(toNode);
+      return (selectList.all({ limit: query.limit }) as unknown as NodeRow[]).map(toNode);
     },
 
     /**
@@ -158,12 +154,12 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
       const inTitle: NodeSearchHit[] = [];
       const inText: NodeSearchHit[] = [];
       const rows = selectSearchable.all() as unknown as SearchRow[];
-      for (const { id, type, title, content } of rows) {
+      for (const { id, title, content } of rows) {
         if (inTitle.length === limit) break;
-        if (search.inTitle(title)) inTitle.push({ id, type, title, snippet: null });
+        if (search.inTitle(title)) inTitle.push({ id, title, snippet: null });
         else if (inTitle.length + inText.length < limit) {
           const snippet = search.inText(title, content);
-          if (snippet) inText.push({ id, type, title, snippet });
+          if (snippet) inText.push({ id, title, snippet });
         }
       }
       return [...inTitle, ...inText].slice(0, limit);
@@ -184,7 +180,6 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
         const id = newId();
         insert.run({
           id,
-          type: data.type,
           title: data.title,
           content: data.content,
           words: countWords(data.content),
@@ -205,7 +200,6 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
       return transaction(db, () => {
         const existing = getOrThrow(id);
         const content = {
-          type: patch.type ?? existing.type,
           title: patch.title ?? existing.title,
           content: patch.content ?? existing.content,
           props: patch.props ?? existing.props,
@@ -214,7 +208,6 @@ export function createNodeRepository({ db, now, newId }: RepoContext, links: Tag
 
         let updatedAt = existing.updatedAt;
         const contentChanged =
-          content.type !== existing.type ||
           content.title !== existing.title ||
           content.content !== existing.content ||
           !sameJson(content.props, existing.props);

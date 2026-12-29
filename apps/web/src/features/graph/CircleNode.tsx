@@ -33,7 +33,7 @@ export function CircleNode({ id, data, selected }: NodeProps<KmFlowNode>) {
     <div
       className={`km-node km-node--${state}${data.hub === true ? ' km-node--hub' : ''}${selected ? ' is-selected' : ''}`}
       style={style}
-      title={`${data.label} (${data.nodeType})`}
+      title={data.label}
     >
       <Handle
         type="target"

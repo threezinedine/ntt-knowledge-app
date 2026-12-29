@@ -4,7 +4,6 @@ import { buildLinkCheckPrompt } from './prompt';
 
 const node = (id: string, title: string, distance: number, content = ''): LocalGraphNode => ({
   id,
-  type: 'note',
   title,
   content,
   props: {},

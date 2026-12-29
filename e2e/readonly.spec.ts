@@ -50,7 +50,7 @@ test.describe('read-only mode (the phone app)', () => {
     const b = await api.createNode({ title: 'Neighbour', position: { x: 300, y: 0 } });
     await api.createEdge(a.id, b.id, 'NEAR');
     await phoneWithCopy(page, api);
-    const dot = page.getByLabel('Tapped, note, links: 1');
+    const dot = page.getByLabel('Tapped, links: 1');
     if (isMobile) await dot.tap();
     else await dot.click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${a.id}$`));

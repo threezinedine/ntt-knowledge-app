@@ -157,7 +157,7 @@ test.describe('vim mode', () => {
     await expect(page.getByRole('searchbox', { name: 'Search nodes' })).toBeVisible();
     await expect(content(page)).toBeFocused();
     // Outside the editor, Ctrl+B is the app's again.
-    await page.getByRole('textbox', { name: 'Type' }).focus();
+    await page.getByRole('searchbox', { name: 'Search nodes' }).focus();
     await page.keyboard.press('Control+B');
     await expect(page.getByRole('searchbox', { name: 'Search nodes' })).toBeHidden();
   });

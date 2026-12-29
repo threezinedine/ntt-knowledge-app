@@ -21,7 +21,6 @@ afterEach(() => {
 });
 
 const nodeData = (title: string): CreateNodeData => ({
-  type: 'note',
   title,
   content: '',
   props: {},

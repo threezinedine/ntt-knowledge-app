@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_NODE_COLOR,
   edgeGeometry,
   DEFAULT_SIZES,
   degreeRange,
   radiusForDegree,
-  typeColors,
   uprightAngle,
 } from './graphGeometry';
 
@@ -46,16 +44,6 @@ describe('degreeRange', () => {
         ]),
       ),
     ).toEqual({ min: 2, max: 7 });
-  });
-});
-
-describe('typeColors', () => {
-  it('keeps notes neutral and gives each other type a distinct colour', () => {
-    const colors = typeColors(['note', 'topic', 'project', 'topic', 'person']);
-    expect(colors.get('note')).toBe(DEFAULT_NODE_COLOR);
-    const assigned = ['person', 'project', 'topic'].map((t) => colors.get(t));
-    expect(new Set(assigned).size).toBe(3);
-    expect(assigned).not.toContain(DEFAULT_NODE_COLOR);
   });
 });
 

@@ -14,7 +14,7 @@ const edges: NodeEdges = {
         createdAt: 0,
         updatedAt: 0,
       },
-      neighbor: { id: 'b', type: 'note', title: 'RAM', position: null },
+      neighbor: { id: 'b', title: 'RAM', position: null },
     },
   ],
   incoming: [
@@ -28,7 +28,7 @@ const edges: NodeEdges = {
         createdAt: 0,
         updatedAt: 0,
       },
-      neighbor: { id: 'c', type: 'note', title: 'CPU', position: null },
+      neighbor: { id: 'c', title: 'CPU', position: null },
     },
   ],
 };

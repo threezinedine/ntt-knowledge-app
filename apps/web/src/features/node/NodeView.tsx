@@ -43,7 +43,6 @@ export function NodeView({ node }: { node: GraphNode }) {
             {t('nodeView.back')}
           </button>
         )}
-        <span className="node-type">{node.type}</span>
         <h1 className="node-view-title">{node.title}</h1>
         {linkCount !== null && linkCount > 0 && (
           <button

@@ -22,9 +22,7 @@ test.describe('node editing', () => {
     await expect(title).toBeFocused();
   });
 
-  test('creates a node, edits title/type/markdown, and persists across reload', async ({
-    page,
-  }) => {
+  test('creates a node, edits title and markdown, and persists across reload', async ({ page }) => {
     await page.goto('/');
     await showNodeList(page);
     await page.getByRole('button', { name: '+ New' }).click();
@@ -34,7 +32,6 @@ test.describe('node editing', () => {
     await expect(title).toHaveValue('Untitled');
 
     await title.fill('Graph databases');
-    await page.getByRole('textbox', { name: 'Type' }).fill('topic');
     await page.locator('.cm-content').click();
     await page.keyboard.type('# Property graphs\n\nNodes and named edges.');
 
@@ -42,7 +39,6 @@ test.describe('node editing', () => {
 
     await page.reload();
     await expect(title).toHaveValue('Graph databases');
-    await expect(page.getByRole('textbox', { name: 'Type' })).toHaveValue('topic');
     await expect(page.locator('.cm-content')).toContainText('Nodes and named edges.');
 
     await page.getByRole('tab', { name: 'Preview' }).click();

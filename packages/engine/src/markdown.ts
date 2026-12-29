@@ -11,7 +11,7 @@ import type { Repositories } from './repositories/index.js';
 /**
  * Markdown export: one file per node, readable without this app (Obsidian,
  * VS Code, any editor). Front matter (YAML; every string written as a JSON
- * string, which YAML reads as-is) holds the id, type, dates, tag paths,
+ * string, which YAML reads as-is) holds the id, dates, tag paths,
  * props and links as [[wiki links]] to the other files; the body is the
  * node's content, then its 5 Whys sessions.
  */
@@ -94,7 +94,6 @@ export function renderMarkdownExport(input: ExportInput): ExportFile[] {
       '---',
       `id: ${str(node.id)}`,
       `title: ${str(node.title)}`,
-      `type: ${str(node.type)}`,
       `created: ${str(iso(node.createdAt))}`,
       `updated: ${str(iso(node.updatedAt))}`,
       `tags: [${tags.map(str).join(', ')}]`,

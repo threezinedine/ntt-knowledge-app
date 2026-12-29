@@ -12,7 +12,6 @@ import {
 
 const summary = (id: string, position: NodeSummary['position'] = null): NodeSummary => ({
   id,
-  type: 'note',
   title: id.toUpperCase(),
   position,
 });
@@ -27,7 +26,6 @@ describe('toFlowNodes', () => {
     ]);
     expect(nodes[0]?.data).toMatchObject({
       label: 'A',
-      nodeType: 'note',
       radius: DEFAULT_SIZES.unlinkedRadius,
     });
   });
@@ -60,14 +58,10 @@ describe('toFlowNodes', () => {
       DEFAULT_SIZES,
       false,
       undefined,
-      (d) => `${d.label}, ${d.nodeType}, links: ${String(d.links)}`,
+      (d) => `${d.label}, links: ${String(d.links)}`,
     );
     expect(nodes.map((n) => n.data.links)).toEqual([1, 1, 0]);
-    expect(nodes.map((n) => n.ariaLabel)).toEqual([
-      'A, note, links: 1',
-      'B, note, links: 1',
-      'C, note, links: 0',
-    ]);
+    expect(nodes.map((n) => n.ariaLabel)).toEqual(['A, links: 1', 'B, links: 1', 'C, links: 0']);
     expect(toFlowNodes([summary('a')], [], [])[0]?.ariaLabel).toBeUndefined();
   });
 

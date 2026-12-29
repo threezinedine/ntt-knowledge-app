@@ -4,7 +4,6 @@ import { fileStem, fileStems, renderMarkdownExport } from './markdown.js';
 
 const node = (id: string, title: string, extra: Partial<GraphNode> = {}): GraphNode => ({
   id,
-  type: 'note',
   title,
   content: '',
   props: {},
@@ -84,7 +83,6 @@ describe('renderMarkdownExport', () => {
         '---',
         'id: "cpu"',
         'title: "CPU"',
-        'type: "note"',
         'created: "2026-11-01T00:00:00.000Z"',
         'updated: "2026-11-02T00:00:00.000Z"',
         'tags: ["Computer/Hardware"]',

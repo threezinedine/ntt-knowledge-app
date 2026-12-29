@@ -120,15 +120,13 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
     // Saved positions belong to the big graph's hand layout: start compact and let the forces arrange.
     const summaries = local.data.nodes.map((n) => ({
       id: n.id,
-      type: n.type,
       title: n.title,
       position: null,
     }));
     const graphEdges = local.data.edges;
     // Same accessible name as the big graph's dots. The link count is the one
     // this view shows (links inside the local graph), as the dot sizes are.
-    const ariaLabelOf = (d: KmNodeData) =>
-      t('graph.nodeLabel', { title: d.label, type: d.nodeType, count: d.links });
+    const ariaLabelOf = (d: KmNodeData) => t('graph.nodeLabel', { title: d.label, count: d.links });
     setNodes((prev) =>
       toFlowNodes(summaries, graphEdges, prev, sizes, true, undefined, ariaLabelOf).map((n) => ({
         ...n,

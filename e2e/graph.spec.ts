@@ -184,7 +184,7 @@ test.describe('graph editor', () => {
     const node = await api.createNode({ title: 'Keyed', position: { x: 0, y: 0 } });
     await api.createNode({ title: 'Beside', position: { x: 300, y: 0 } });
     await page.goto('/');
-    const dot = page.getByLabel('Keyed, note, links: 0');
+    const dot = page.getByLabel('Keyed, links: 0');
     await dot.click();
     await expect(page).toHaveURL(/\/$/);
     await dot.focus();

@@ -402,12 +402,6 @@ h4 {
   background-image: var(--grad-raised);
   box-shadow: var(--elev-1);
 }
-.node-type {
-  font-size: 11px;
-  color: var(--muted);
-  font-family: var(--mono);
-  flex-shrink: 0;
-}
 .node-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -543,17 +537,6 @@ h4 {
 }
 .save-status.error {
   color: var(--danger);
-}
-.inline-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font-size: 12px;
-}
-.inline-field input {
-  width: 160px;
-  font-family: var(--mono);
 }
 
 .markdown-editor {

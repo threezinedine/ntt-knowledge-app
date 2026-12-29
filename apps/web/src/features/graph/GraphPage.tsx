@@ -441,8 +441,7 @@ function GraphCanvas() {
   useEffect(() => {
     if (!graph.data || dragging) return;
     const snapshot = graph.data;
-    const ariaLabelOf = (d: KmNodeData) =>
-      t('graph.nodeLabel', { title: d.label, type: d.nodeType, count: d.links });
+    const ariaLabelOf = (d: KmNodeData) => t('graph.nodeLabel', { title: d.label, count: d.links });
     setNodes((prev) =>
       toFlowNodes(snapshot.nodes, snapshot.edges, prev, sizes, auto, tagColoring, ariaLabelOf),
     );

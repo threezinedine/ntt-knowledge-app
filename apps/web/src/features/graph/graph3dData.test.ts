@@ -4,7 +4,6 @@ import { endId, graph3dFailure, toGraph3D } from './graph3dData';
 
 const node = (id: string, position: NodeSummary['position'] = null): NodeSummary => ({
   id,
-  type: 'note',
   title: id.toUpperCase(),
   position,
 });

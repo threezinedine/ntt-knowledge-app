@@ -71,7 +71,7 @@ export const useNodeList = (q: string) =>
     queryFn: async (): Promise<NodeSearchHit[]> => {
       if (q === '') {
         const nodes = await api.nodes.list();
-        return nodes.map(({ id, type, title }) => ({ id, type, title, snippet: null }));
+        return nodes.map(({ id, title }) => ({ id, title, snippet: null }));
       }
       return api.nodes.search(q);
     },
@@ -324,7 +324,7 @@ export function useUpdateNode() {
       const before = qc.getQueryData<GraphNode>(keys.node(node.id));
       qc.setQueryData(keys.node(node.id), node);
       const stale: (readonly string[])[] = [];
-      const labelChanged = patch.title !== undefined || patch.type !== undefined;
+      const labelChanged = patch.title !== undefined;
       // Sidebar is ordered by last edit, so any content-ish change reorders it.
       if (labelChanged || patch.content !== undefined || patch.props !== undefined) {
         stale.push(keys.nodeLists);

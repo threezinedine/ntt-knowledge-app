@@ -23,7 +23,6 @@ afterEach(() => {
 });
 
 const nodeData = (title: string, extra: Partial<CreateNodeData> = {}): CreateNodeData => ({
-  type: 'note',
   title,
   content: '',
   props: {},

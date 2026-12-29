@@ -126,7 +126,6 @@ function QuickInputBox({
       key: item.id,
       label: item.title,
       indices: match.indices,
-      description: item.type,
       run: () => void navigate(`/nodes/${item.id}`),
     }));
   }, [custom, commandMode, query, available, bindings, graph.data, navigate, t]);

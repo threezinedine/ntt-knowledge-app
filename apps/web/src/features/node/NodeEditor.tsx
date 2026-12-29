@@ -1,4 +1,4 @@
-import { nodeTitleSchema, nodeTypeSchema, type GraphNode } from '@km/core';
+import { nodeTitleSchema, type GraphNode } from '@km/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useSyncWikilinks, useUpdateNode } from '../../api/queries';
@@ -24,7 +24,6 @@ import { setVimMode, useVimMode } from '../../settings/vimSetting';
 export function NodeEditor({ node }: { node: GraphNode }) {
   const [draft, setDraft] = useState<Draft>({
     title: node.title,
-    type: node.type,
     content: node.content,
   });
   const { mutateAsync: updateNode } = useUpdateNode();
@@ -129,7 +128,6 @@ export function NodeEditor({ node }: { node: GraphNode }) {
   }, [isNew, location, navigate]);
 
   const titleValid = nodeTitleSchema.safeParse(draft.title).success;
-  const typeValid = nodeTypeSchema.safeParse(draft.type).success;
 
   const change = (patch: Partial<Draft>) => {
     const next = { ...draft, ...patch };
@@ -176,19 +174,7 @@ export function NodeEditor({ node }: { node: GraphNode }) {
         </span>
       </div>
       <JumpHint vim={vim} />
-      <label className="inline-field">
-        {t('editor.type')}
-        <input
-          aria-label={t('editor.type')}
-          aria-invalid={!typeValid}
-          value={draft.type}
-          onChange={(e) => {
-            change({ type: e.target.value });
-          }}
-        />
-      </label>
       {!titleValid && <p className="error">{t('editor.titleInvalid')}</p>}
-      {!typeValid && <p className="error">{t('editor.typeInvalid')}</p>}
       <MarkdownEditor
         handle={contentRef}
         vim={vim}

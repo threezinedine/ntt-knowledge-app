@@ -128,7 +128,6 @@ export function NodeListPane() {
               );
             }}
           >
-            <span className="node-type">{node.type}</span>
             <span className="node-title">{node.title}</span>
             {node.snippet && (
               <span className="node-snippet">

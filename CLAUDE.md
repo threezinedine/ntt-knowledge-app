@@ -1,17 +1,20 @@
 # Knowledge Manager: working agreement
 
-Local-first personal knowledge graph. Property-graph model: **nodes** (type/label,
-title, markdown content, JSON props, canvas position) connected by **named, directed
-edges** (also with JSON props). One shared **tag tree** attaches many-to-many to nodes
-(`node_tags`, tombstoned like everything else). Each tag is a **field** of knowledge
-with EXP and a level, derived on read from the nodes tagged with it or a descendant
+Local-first personal knowledge graph. Property-graph model: **nodes** (title, markdown
+content, JSON props, canvas position) connected by **named, directed edges** (also with
+JSON props). One shared **tag tree** attaches many-to-many to nodes (`node_tags`,
+tombstoned like everything else). Each tag is a **field** of knowledge with EXP and a
+level, derived on read from the nodes tagged with it or a descendant
 (`packages/core/src/exp.ts`, `GET /api/exp`). A node's EXP = base + capped word bonus +
 capped 5 Whys bonus (answered whys only, doubling per depth level: the user's choice).
 The level table is a JSON file on the hub (`KM_LEVEL_CONFIG`, default
 `level-config.json` next to the DB): the operator edits it and restarts; devices fetch
-it (`GET /api/hub/config`) at connect and pull. No UI to change it. Tasks were
-removed (migration 4 tombstones them; the `tasks` / `task_tags` tables stay, as
-migrations are append-only).
+it (`GET /api/hub/config`) at connect and pull. No UI to change it. Tasks were removed
+(migration 4 tombstones them; the `tasks` / `task_tags` tables stay, as migrations are
+append-only). Note **types** were removed too (the user saw no use for them): the
+`nodes.type` column stays in the DB and in snapshots (same hashes, older apps still read
+them), new nodes hold `'note'`, only snapshots read it: never drop the column. Don't
+bring them back; tags sort notes.
 
 ## Starting on another machine / a fresh session
 

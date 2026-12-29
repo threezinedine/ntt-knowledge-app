@@ -50,7 +50,7 @@ test.describe('tag colours on the graph (experimental)', () => {
     const before = await rgbOf(page, 'Hub');
 
     await colours.getByRole('checkbox', { name: 'Colour dots by their tags' }).check();
-    // A shade of the root's red, not the type colour it had.
+    // A shade of the root's red, not the grey it had.
     await expect.poll(() => redness(page, 'Hub')).toBeGreaterThan(100);
     expect(await rgbOf(page, 'Hub')).not.toEqual(before);
     await expect.poll(async () => (await redness(page, 'Near')) > 0).toBe(true);

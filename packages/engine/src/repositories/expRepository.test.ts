@@ -23,7 +23,6 @@ describe('5 Whys inputs', () => {
   it('skips a session whose tree has the wrong shape instead of failing', () => {
     const repos = createRepositories({ db, now: () => 10, newId: () => crypto.randomUUID() });
     const n = repos.nodes.create({
-      type: 'note',
       title: 'N',
       content: '',
       props: {},
@@ -60,7 +59,6 @@ describe('content_words cache', () => {
   it('follows content on create and update, and survives renames', () => {
     const repos = createRepositories({ db, now: () => 10, newId: () => crypto.randomUUID() });
     const n = repos.nodes.create({
-      type: 'note',
       title: 'N',
       content: 'a b',
       props: {},

@@ -4,16 +4,12 @@ import { tagIdsSchema } from './tag.js';
 
 export const NODE_TITLE_MAX = 200;
 export const NODE_CONTENT_MAX = 1_000_000;
-export const DEFAULT_NODE_TYPE = 'note';
 
-/** A node "label" in graph-database terms, e.g. `note`, `project`, `person`. */
-export const nodeTypeSchema = z.string().trim().min(1).max(32);
 export const nodeTitleSchema = z.string().trim().min(1).max(NODE_TITLE_MAX);
 export const nodeContentSchema = z.string().max(NODE_CONTENT_MAX);
 
 export const nodeSchema = z.object({
   ...entityMetaShape,
-  type: nodeTypeSchema,
   title: nodeTitleSchema,
   /** Markdown body. */
   content: nodeContentSchema,
@@ -27,10 +23,9 @@ export const nodeSchema = z.object({
 export type GraphNode = z.infer<typeof nodeSchema>;
 
 /** Lightweight projection used by the graph canvas and pickers. */
-export type NodeSummary = Pick<GraphNode, 'id' | 'type' | 'title' | 'position'>;
+export type NodeSummary = Pick<GraphNode, 'id' | 'title' | 'position'>;
 
 export const createNodeInputSchema = z.strictObject({
-  type: nodeTypeSchema.default(DEFAULT_NODE_TYPE),
   title: nodeTitleSchema,
   content: nodeContentSchema.default(''),
   props: propsSchema.default({}),
@@ -41,7 +36,6 @@ export type CreateNodeInput = z.input<typeof createNodeInputSchema>;
 export type CreateNodeData = z.output<typeof createNodeInputSchema>;
 
 export const updateNodeInputSchema = z.strictObject({
-  type: nodeTypeSchema.optional(),
   title: nodeTitleSchema.optional(),
   content: nodeContentSchema.optional(),
   props: propsSchema.optional(),
@@ -62,7 +56,6 @@ export const nodePositionsInputSchema = z.strictObject({
 export type NodePositionsInput = z.infer<typeof nodePositionsInputSchema>;
 
 export const nodeListQuerySchema = z.strictObject({
-  type: nodeTypeSchema.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
 export type NodeListQuery = z.output<typeof nodeListQuerySchema>;

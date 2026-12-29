@@ -1,7 +1,7 @@
 # Knowledge Manager
 
 A personal knowledge base where notes are nodes in a graph. Each note has markdown
-content, a type and a set of tags, and notes are joined by **named, directed links**
+content and a set of tags, and notes are joined by **named, directed links**
 ("CPU _contains_ Cache", "Cache _speeds up_ Memory access"). You edit notes in a
 markdown editor and arrange them on a graph canvas. Tags form a tree of fields of
 knowledge, and each field gains EXP and levels as you write about it.
@@ -39,8 +39,7 @@ Setup and configuration: **[INSTALL.md](INSTALL.md)**.
 
 ## Notes
 
-A note (node) has a **title**, a **type** (`note` by default; any short word, such as
-`concept` or `person`), **markdown content**, **tags**, **links** and optional
+A note (node) has a **title**, **markdown content**, **tags**, **links** and optional
 **properties**.
 
 - **Markdown editor** with three modes: _Edit_, _Split_ (editor and preview side by
@@ -107,10 +106,9 @@ The home screen shows all notes as dots on a 2D canvas.
   pushes nearby dots aside, and they settle back once you move on.
 - **Size shows connections.** The best-linked note gets the biggest dot and the
   least-linked the smallest, so hubs stand out even in a small graph.
-- **Colour shows type.** Plain notes are grey; each other type gets its own colour.
-- **Or colour by tags** (an experiment, off by default, in the graph settings): the
-  biggest dots (most links, or most EXP; you choose how many) take the mix of their
-  tags' colours, and that colour spreads to the linked notes, fading with each step.
+- **Dots are grey, or coloured by tags** (an experiment, off by default, in the graph
+  settings): the biggest dots (most links, or most EXP; you choose how many) take the mix
+  of their tags' colours, and that colour spreads to the linked notes, fading with each step.
   Where two colours meet they blend, the nearer one counting more.
 - **Dots look round**: each is shaded like a small lit ball with a soft shadow, on a
   dotted floor that darkens toward the edges. Turn _3D shading_ off in the graph
@@ -334,7 +332,7 @@ In Chrome and Edge, from the command palette:
   writes to the file again.
 - **Open a Copy from a File…** makes such a file this device's copy.
 - **Export Markdown…** writes one `.md` file per note into a folder you pick, with front
-  matter (type, tags, properties, links as `[[wiki links]]`) and its 5 Whys sessions.
+  matter (tags, properties, links as `[[wiki links]]`) and its 5 Whys sessions.
   Readable in Obsidian or any editor, without this app.
 
 The app is open in one tab at a time: a second tab says so.
