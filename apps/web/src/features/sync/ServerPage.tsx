@@ -6,6 +6,7 @@ import { isNativeApp } from '../readOnly';
 import { defaultHubUrl, ServerForm } from './ServerForm';
 import { ExportPanel } from './ExportPanel';
 import { SyncPanel } from './SyncDialog';
+import { UnreachableCard } from './UnreachableCard';
 import { describeSync } from './stateLabel';
 import type { SyncAction } from './syncStore';
 
@@ -51,6 +52,9 @@ export function ServerPage() {
         <p className="muted">{t('common.loading')}</p>
       ) : (
         <>
+          {pullOnly && state === 'offline' && (
+            <UnreachableCard busy={status.isFetching} retry={() => void status.refetch()} />
+          )}
           <section className="server-card" aria-label={t('sync.serverAddress')}>
             <ServerForm
               // A new link (or a changed address) starts the form again from the saved one.

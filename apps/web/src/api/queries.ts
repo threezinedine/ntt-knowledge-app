@@ -60,6 +60,8 @@ export const keys = {
   nodeExp: ['exp', 'nodes'] as const,
   /** Under 'exp' (whys, content, node changes); links invalidate it too. */
   review: ['exp', 'review'] as const,
+  /** Under 'exp'; its page asks again whenever it opens. */
+  stats: ['exp', 'stats'] as const,
   sync: ['sync'] as const,
   /** Under 'sync': a push or pull refreshes it too. */
   hubVersions: ['sync', 'versions'] as const,
@@ -271,6 +273,10 @@ export const useReview = (enabled: boolean) =>
     // Today's cards change at midnight, even with the window left open.
     refetchInterval: 5 * 60_000,
   });
+
+/** Fetched on every visit: saves that leave EXP alone still count as touching a field. */
+export const useStats = () =>
+  useQuery({ queryKey: keys.stats, queryFn: api.stats, refetchOnMount: 'always' });
 
 export function useAnswerReview() {
   const qc = useQueryClient();

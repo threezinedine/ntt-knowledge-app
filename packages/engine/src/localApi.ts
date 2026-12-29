@@ -10,6 +10,7 @@ import {
   deleteEdgesInputSchema,
   deleteNodesInputSchema,
   restoreInputSchema,
+  learningStats,
   localGraphQuerySchema,
   nodeListQuerySchema,
   nodePositionsInputSchema,
@@ -17,6 +18,7 @@ import {
   nodeTotalExp,
   reviewAnswerInputSchema,
   reviewQuerySchema,
+  statsQuerySchema,
   syncActionInputSchema,
   syncConnectInputSchema,
   syncExportInputSchema,
@@ -225,6 +227,11 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
       tagIds: [...tagIds],
       exp: nodeTotalExp(node, config),
     }));
+  });
+  add('GET', '/stats', ({ query }) => {
+    const { weeks } = statsQuerySchema.parse(query);
+    const { tags, nodes, now } = repos.exp.statsInputs();
+    return learningStats(tags, nodes, levelConfig(), now, weeks);
   });
 
   // Spaced repetition: today's cards, and answering one.

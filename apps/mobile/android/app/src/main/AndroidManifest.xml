@@ -39,7 +39,14 @@
         </provider>
     </application>
 
+    <!-- "Open Tailscale" on the Server tab: without this Android hides the app from us. -->
+    <queries>
+        <package android:name="com.tailscale.ipn" />
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Lets the WebView's navigator.onLine tell "no network" from "server not reached". -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 </manifest>

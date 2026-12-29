@@ -83,6 +83,13 @@ export const COMMANDS = [
     macKeys: ['Ctrl+3'],
   },
   {
+    id: 'km.go.stats',
+    title: 'cmd.goStats',
+    category: 'cmdCategory.go',
+    keys: ['Alt+4'],
+    macKeys: ['Ctrl+4'],
+  },
+  {
     id: 'km.node.new',
     title: 'cmd.newNode',
     category: 'cmdCategory.node',

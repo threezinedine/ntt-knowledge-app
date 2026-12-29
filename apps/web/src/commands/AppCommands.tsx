@@ -32,6 +32,7 @@ export function AppCommands({
   useCommandHandler('km.go.graph', () => void navigate('/'));
   useCommandHandler('km.go.tags', () => void navigate('/tags'));
   useCommandHandler('km.go.review', () => void navigate('/review'));
+  useCommandHandler('km.go.stats', () => void navigate('/stats'));
   useCommandHandler('km.editor.toggleVim', toggleVimMode);
   // Everything autosaves; Ctrl+S saves the pending edits now (never the browser's "Save page").
   useCommandHandler('workbench.action.files.save', () => {

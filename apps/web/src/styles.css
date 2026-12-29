@@ -2286,6 +2286,127 @@ kbd {
   border-radius: var(--r-xl);
   box-shadow: var(--elev-2);
 }
+/* The phone app can't reach the server: what to try. */
+.unreachable-card {
+  border-color: var(--warn);
+}
+.unreachable-card p {
+  margin: 0;
+}
+.unreachable-text {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.unreachable-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.unreachable-actions button {
+  flex: 1 1 auto;
+}
+/* Learning statistics. */
+.stats-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 752px;
+  padding: 16px;
+}
+.stats-page h1 {
+  margin: 0;
+  font-size: 20px;
+}
+.stats-page p {
+  margin: 0;
+}
+.stats-headline strong {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-bars {
+  display: flex;
+}
+.stats-bar {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.stats-bar-plot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 140px;
+  padding-top: 20px; /* room for the number over a full bar */
+  border-bottom: 1px solid var(--border);
+}
+.stats-bar:hover {
+  background: var(--surface-hover);
+}
+.stats-bar-fill {
+  width: min(24px, 70%);
+  border-radius: 4px 4px 0 0;
+  background: var(--accent);
+}
+.stats-bar-value {
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-bar-date {
+  display: block;
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+.stats-table th,
+.stats-table td {
+  padding: 3px 16px 3px 0;
+  font-weight: 400;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.stats-table thead th {
+  color: var(--muted);
+}
+.stats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stats-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.stats-field {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stats-field .field-dot {
+  display: inline-block;
+  margin-right: 8px;
+}
+.stats-value {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.stats-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+}
 /* Finger-sized targets on the Server screen. */
 .server-page button,
 .server-page input,

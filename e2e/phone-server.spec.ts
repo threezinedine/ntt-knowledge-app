@@ -1,4 +1,12 @@
+import type { Page } from '@playwright/test';
 import { asPhoneApp, connectOnServerPage, expect, hubUrl, phoneWithCopy, test } from './fixtures';
+
+/** What the phone's WebView reports: a network or none (the test server stays reachable). */
+const setNetwork = (page: Page, online: boolean) =>
+  page.evaluate(`
+    Object.defineProperty(navigator, 'onLine', { value: ${String(online)}, configurable: true });
+    window.dispatchEvent(new Event('${online ? 'online' : 'offline'}'));
+  `);
 
 test.describe('the phone’s Server tab', () => {
   test('opens first, says when an address is wrong, connects and pulls without asking', async ({
@@ -23,7 +31,9 @@ test.describe('the phone’s Server tab', () => {
 
     // Nothing answers there.
     await connectOnServerPage(page, 'http://127.0.0.1:9');
-    await expect(page.getByRole('alert')).toHaveText(/Can’t reach the hub/);
+    await expect(
+      page.getByRole('region', { name: 'Can’t reach the server. Is Tailscale on?' }),
+    ).toBeVisible();
 
     // The right one: Test finds it without saving anything, Connect links it.
     await page.getByLabel('Hub address').fill(hubUrl());
@@ -145,5 +155,108 @@ test.describe('the phone’s Server tab', () => {
   test('a browser has no such panel (it can’t reach a second hub)', async ({ page }) => {
     await page.goto('/server');
     await expect(page.getByRole('heading', { name: 'Send to another server' })).toHaveCount(0);
+  });
+
+  test('server not reached: suggests Tailscale, opens it, and tries again on coming back', async ({
+    page,
+    api,
+    context,
+  }) => {
+    await api.createNode({ title: 'Kept' });
+    // The native bridge, with Tailscale installed: notes what it is asked to open.
+    await phoneWithCopy(page, api);
+    await page.addInitScript(() => {
+      const w = window as unknown as { Capacitor: object; opened: string[] };
+      w.opened = [];
+      Object.assign(w.Capacitor, {
+        nativePromise: (_plugin: string, _method: string, options: { url: string }) => {
+          w.opened.push(options.url);
+          return Promise.resolve({ completed: true });
+        },
+      });
+    });
+    const hub = '**/api/hub/**';
+    await context.route(hub, (route) => route.abort());
+    await page.goto('/server');
+    const card = page.getByRole('region', { name: 'Can’t reach the server. Is Tailscale on?' });
+    await expect(card).toBeVisible();
+
+    await card.getByRole('button', { name: 'Open Tailscale' }).click();
+    expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([
+      'com.tailscale.ipn',
+    ]);
+    // Still off: Try again says the same.
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await expect(card.getByRole('button', { name: 'Try again' })).toBeEnabled();
+
+    // Switched on; back in the app, it finds the server without a tap.
+    await context.unroute(hub);
+    await page.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await expect(card).toHaveCount(0);
+    await expect(page.getByTestId('server-state')).toHaveText(/Up to date/);
+  });
+
+  test('first connection not reached: the same suggestion, and it connects on coming back', async ({
+    page,
+    api,
+    context,
+  }) => {
+    await api.publishToHub();
+    await asPhoneApp(page);
+    const hub = '**/api/hub/**';
+    await context.route(hub, (route) => route.abort());
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/server$/);
+    // The page above linked itself to publish: start as a new phone.
+    await page.request.delete('/api/sync');
+    await page.reload();
+    await connectOnServerPage(page);
+    const card = page.getByRole('region', { name: 'Can’t reach the server. Is Tailscale on?' });
+    await expect(card).toBeVisible();
+
+    // No network at all: Tailscale isn't to blame.
+    await setNetwork(page, false);
+    const offline = page.getByRole('region', { name: 'This phone has no network' });
+    await expect(offline.getByRole('button', { name: 'Open Tailscale' })).toHaveCount(0);
+
+    await context.unroute(hub);
+    await setNetwork(page, true);
+    await expect(page.getByRole('heading', { name: 'Status' })).toBeVisible();
+    await expect(offline).toHaveCount(0);
+  });
+
+  test('tries a second time when the first try after coming back gets no answer', async ({
+    page,
+    api,
+    context,
+  }) => {
+    await api.createNode({ title: 'Kept' });
+    await phoneWithCopy(page, api);
+    // An address that never answers: the app gives up after 5 s, longer than the
+    // pause before the second try.
+    let asked = 0;
+    let answers = false;
+    await context.route('**/api/hub/**', async (route) => {
+      asked++;
+      if (answers) await route.continue();
+    });
+    await page.goto('/server');
+    const card = page.getByRole('region', { name: 'Can’t reach the server. Is Tailscale on?' });
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    const before = asked;
+    await page.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await expect.poll(() => asked).toBeGreaterThan(before);
+    answers = true; // Tailscale is up now, too late for the try under way
+    await expect(card).toHaveCount(0, { timeout: 15_000 });
+  });
+
+  test('editing the address takes the suggestion away', async ({ page }) => {
+    await asPhoneApp(page);
+    await page.goto('/server');
+    await connectOnServerPage(page, 'http://127.0.0.1:9');
+    const card = page.getByRole('region', { name: 'Can’t reach the server. Is Tailscale on?' });
+    await expect(card).toBeVisible();
+    await page.getByLabel('Hub address').fill('http://127.0.0.1:99');
+    await expect(card).toHaveCount(0);
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { AppCommands } from './commands/AppCommands';
 import { openQuickInput } from './commands/quickInputStore';
 import { QuickInput } from './commands/QuickInput';
@@ -18,6 +18,7 @@ import {
   ServerIcon,
   SettingsIcon,
   SidebarIcon,
+  StatsIcon,
   ReviewIcon,
   TagIcon,
 } from './components/icons';
@@ -29,6 +30,7 @@ import { GraphSettingsPage } from './features/graph/GraphSettingsPanel';
 import { NodePage } from './features/node/NodePage';
 import { TagsPage } from './features/tags/TagsPage';
 import { ReviewPage, useReviewCount } from './features/review/ReviewPage';
+import { StatsPage } from './features/stats/StatsPage';
 import { isNativeApp, useReadOnly } from './features/readOnly';
 import { useI18n } from './i18n/context';
 import { SettingsCommands } from './settings/SettingsTransfer';
@@ -85,6 +87,7 @@ export function App() {
   const graphTip = useCommandTooltip('km.go.graph', { always: true });
   const tagsTip = useCommandTooltip('km.go.tags', { always: true });
   const reviewTip = useCommandTooltip('km.go.review', { always: true });
+  const statsTip = useCommandTooltip('km.go.stats', { always: true });
   const reviewCount = useReviewCount();
   const paletteTip = useCommandTooltip('workbench.action.showCommands', { always: true });
   // Icon-only: they need the tooltip even when unbound.
@@ -173,6 +176,12 @@ export function App() {
             )}
           </NavLink>
         )}
+        {/* On a phone-sized screen the bar is full: the fields' tab leads there. */}
+        {!readOnly && !narrow && (
+          <NavLink to="/stats" aria-label={t('app.nav.stats')} {...statsTip}>
+            <StatsIcon size={22} />
+          </NavLink>
+        )}
         {/* On a phone the graph's look is tuned on its own tab, not over the graph. */}
         {(readOnly || narrow) && (
           <NavLink to="/graph-settings" aria-label={t('graphSettings.title')}>
@@ -232,6 +241,12 @@ export function App() {
             element={
               narrow ? (
                 <div className="phone-pane phone-fields">
+                  {!readOnly && (
+                    <Link className="stats-link" to="/stats">
+                      <StatsIcon size={18} />
+                      {t('stats.title')}
+                    </Link>
+                  )}
                   <FieldLevels />
                 </div>
               ) : (
@@ -241,6 +256,7 @@ export function App() {
           />
           <Route path="/tags" element={readOnly ? <Navigate to="/" replace /> : <TagsPage />} />
           <Route path="/review" element={readOnly ? <Navigate to="/" replace /> : <ReviewPage />} />
+          <Route path="/stats" element={readOnly ? <Navigate to="/" replace /> : <StatsPage />} />
           <Route path="/shortcuts" element={<ShortcutsPage />} />
           <Route
             path="/graph-settings"

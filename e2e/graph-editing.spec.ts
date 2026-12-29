@@ -329,7 +329,15 @@ test.describe('editing on the graph', () => {
     await local.locator(`.react-flow__node[data-id="${b.id}"]`).click({ button: 'right' });
     await expect(page.getByRole('menu', { name: 'Actions for Bbb' })).toBeVisible();
     await page.keyboard.press('Escape');
-    const [pa, pb] = [await centre(page, a.id), await centre(page, b.id)];
+    // It arranges itself: wait until the dots have stopped moving.
+    const places = async () => [await centre(page, a.id), await centre(page, b.id)] as const;
+    let [pa, pb] = await places();
+    await expect(async () => {
+      const before = [pa, pb];
+      await page.waitForTimeout(250);
+      [pa, pb] = await places();
+      expect([pa, pb]).toEqual(before);
+    }).toPass();
     await page.mouse.click((pa.x + pb.x) / 2, (pa.y + pb.y) / 2, { button: 'right' });
     const menu = page.getByRole('menu', { name: /^Actions for link AB/ });
     await expect(menu.getByRole('menuitem')).toHaveText([

@@ -1,9 +1,11 @@
 import { normalizeHubUrl } from '@km/core';
 import { useId, useState, type ReactNode, type SubmitEvent } from 'react';
+import { ApiError } from '../../api/client';
 import { useSyncConnect, useSyncProbe } from '../../api/queries';
 import { useI18n } from '../../i18n/context';
 import { isNativeApp } from '../readOnly';
 import { crossOriginHub } from './hubAddress';
+import { UnreachableCard } from './UnreachableCard';
 import { useWhen } from './when';
 
 /** The address a new connection starts with: the page's own, when that is a usable hub address. */
@@ -56,24 +58,57 @@ export function ServerForm({
     return result.url;
   };
 
-  const submit = (e: SubmitEvent) => {
-    e.preventDefault();
+  // The address that didn't answer, and which button asked: kept while trying again,
+  // so the phone's Tailscale card (which tries again) stays put meanwhile.
+  const [unreachable, setUnreachable] = useState<{ url: string; retry: 'connect' | 'test' } | null>(
+    null,
+  );
+  const noteFailure = (action: 'connect' | 'test', url: string) => ({
+    onError: (e: unknown) => {
+      const noAnswer = e instanceof ApiError && e.body?.error.reason === 'HUB_UNREACHABLE';
+      setUnreachable(noAnswer ? { url, retry: action } : null);
+    },
+  });
+
+  const runConnect = () => {
     if (connect.isPending) return;
     const url = normalized();
     if (url === null) return;
     probe.reset();
-    connect.mutate({ hubUrl: url, deviceName: name }, { onSuccess: () => onConnected?.() });
+    connect.mutate(
+      { hubUrl: url, deviceName: name },
+      {
+        ...noteFailure('connect', url),
+        onSuccess: () => {
+          setUnreachable(null);
+          onConnected?.();
+        },
+      },
+    );
+  };
+
+  const submit = (e: SubmitEvent) => {
+    e.preventDefault();
+    runConnect();
   };
 
   const test = () => {
     const url = normalized();
     if (url === null) return;
     connect.reset();
-    probe.mutate(url);
+    probe.mutate(url, {
+      ...noteFailure('test', url),
+      onSuccess: () => {
+        setUnreachable(null);
+      },
+    });
   };
 
   const busy = connect.isPending || probe.isPending;
   const error = connect.error ?? probe.error;
+  // Once linked, the Server page shows the card for the linked address.
+  // Never for an address edited since: nothing is known about that one.
+  const suggestTailscale = native && !connected && unreachable?.url === hubUrl;
   const blocked = crossOriginHub(window.location.origin, hubUrl, native);
   return (
     <form className="server-form" onSubmit={submit}>
@@ -124,10 +159,13 @@ export function ServerForm({
             : t('sync.reachableEmpty')}
         </p>
       )}
-      {error && (
+      {error && !suggestTailscale && (
         <p className="error server-probe" role="alert">
           {errorText(error)}
         </p>
+      )}
+      {suggestTailscale && (
+        <UnreachableCard busy={busy} retry={unreachable.retry === 'connect' ? runConnect : test} />
       )}
       {/* The phone never pushes, so its name is never shown anywhere. */}
       {!native && (

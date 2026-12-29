@@ -28,6 +28,7 @@ Setup and configuration: **[INSTALL.md](INSTALL.md)**.
 - [Tags and fields](#tags-and-fields)
 - [5 Whys](#5-whys)
 - [Review today](#review-today)
+- [Learning statistics](#learning-statistics)
 - [Link check](#link-check)
 - [Finding things](#finding-things)
 - [Keyboard and commands](#keyboard-and-commands)
@@ -225,6 +226,21 @@ deeply you have dug into each note. The icon shows how many cards are due.
 Review progress is part of your data, so it travels with push and pull. The phone app
 only views, so it has no review tab.
 
+## Learning statistics
+
+On their own tab (the bar chart icon, `Alt+4`; on a phone-sized screen, from the Fields
+tab):
+
+- **New notes per week** for the last 12 weeks, as bars and as a table. Notes deleted
+  since don't count.
+- **Fields that levelled up**, week by week. No history is kept for this: it is worked
+  out from when each note, tag, 5 Whys session and link was added, with the notes' text as
+  it is now. Text you add to an old note therefore counts from that note's first day.
+- **Fields left alone**: fields where no note was added, edited, linked or dug into for
+  two weeks or more, the longest first.
+
+The phone app has no statistics.
+
 ## Link check
 
 Copies a prompt (`Alt+Shift+L`) that asks an AI chat to fact-check the links around a
@@ -261,7 +277,7 @@ or reset any binding, including two-step chords such as `Ctrl+K V`. Conflicts ar
 | Copy link check prompt                          | `Alt+Shift+L`                                          |
 | Next mode: edit, split, preview                 | `Alt+V` (or `Ctrl+K E` / `Ctrl+K V` / `Ctrl+K Ctrl+V`) |
 | Save now (also stops the browser's _Save page_) | `Ctrl+S`                                               |
-| Graph / Tags / Review                           | `Alt+1` / `Alt+2` / `Alt+3`                            |
+| Graph / Tags / Review / Statistics              | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`                  |
 | Fit graph, zoom in, zoom out                    | `Shift+1`, `=`, `-`                                    |
 | Toggle sidebar                                  | `Ctrl+B`                                               |
 
@@ -339,6 +355,9 @@ from the hub, so EXP counts the same everywhere. Setting up the hub:
   a newer version. The title bar says when the hub has one, and when the phone is
   offline. Nothing can be created, changed or deleted on the phone, and it never pushes
   to the hub it is connected to.
+- **Server not reached**: the app's Server tab asks whether Tailscale is on, with a
+  button that opens it (or its Play Store page), and tries again by itself when you come
+  back. Without any network it says that instead.
 - **Moving to another server**: on the app's Server tab, _Send to another server_ sends
   the phone's copy to a new hub, even when the old one is gone. It asks first if that hub
   already has data. Only the copy goes, not the version history, and the phone stays

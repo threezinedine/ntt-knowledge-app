@@ -13,3 +13,4 @@ export * from './review.js';
 export * from './names.js';
 export * from './wikilinks.js';
 export * from './search.js';
+export * from './stats.js';

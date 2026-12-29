@@ -73,6 +73,13 @@ export const ReviewIcon = (p: P) => (
   </Icon>
 );
 
+export const StatsIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M2 13.5h12" />
+    <path d="M4 11V8.5M8 11V3M12 11V6" strokeWidth={2} />
+  </Icon>
+);
+
 export const KeyboardIcon = (p: P) => (
   <Icon {...p}>
     <rect x="1.5" y="4" width="13" height="8" rx="1" />

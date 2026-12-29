@@ -7,6 +7,7 @@ import type {
   CreateWhySessionInput,
   Edge,
   ExpSnapshot,
+  LearningStats,
   NodeExp,
   NodeSearchHit,
   ReviewAnswerInput,
@@ -144,6 +145,8 @@ export const api = {
   exp: () => request<ExpSnapshot>('GET', '/exp'),
   /** Each node's own EXP (and tags), for the graph's tag colours. */
   nodeExp: () => request<NodeExp[]>('GET', '/exp/nodes'),
+  /** New notes and level-ups per week, neglected fields. */
+  stats: () => request<LearningStats>('GET', '/stats'),
   /** Spaced repetition: today's cards, and answering one. */
   review: {
     today: () => request<ReviewToday>('GET', '/review'),
