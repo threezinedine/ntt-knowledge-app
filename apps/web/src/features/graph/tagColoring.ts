@@ -1,9 +1,9 @@
 import type { Edge } from '@km/core';
-import { mixColors, tint } from '../tags/colors';
+import { blendColors, mixColors, tint } from '../tags/colors';
 
 /**
- * Colours the graph by tags: a dot shows the colours of its own tags, one slice
- * each. A dot without a coloured tag takes a paler blend from the coloured ones
+ * Colours the graph by tags: a dot shows the colours of its own tags,
+ * mixed into one. A dot without a coloured tag takes a paler blend from the coloured ones
  * around it: nearer ones count more, and it fades with each step away. Dots
  * nothing reaches keep their usual colour.
  */
@@ -18,8 +18,8 @@ export interface TagColoringInput {
   reach: number;
 }
 
-/** Node id → its colours: its tags' (one or more), or the one it takes from its neighbours. */
-export type TagColoringResult = ReadonlyMap<string, readonly string[]>;
+/** Node id → its colour: its tags', or the one it takes from its neighbours. */
+export type TagColoringResult = ReadonlyMap<string, string>;
 
 export function tagColoring(input: TagColoringInput): TagColoringResult {
   const neighbours = new Map<string, string[]>();
@@ -34,10 +34,10 @@ export function tagColoring(input: TagColoringInput): TagColoringResult {
     link(toId, fromId);
   }
 
-  const out = new Map<string, readonly string[]>();
+  const out = new Map<string, string>();
   for (const id of input.nodeIds) {
-    const own = [...new Set(input.tagColors.get(id) ?? [])];
-    if (own.length > 0) {
+    const own = blendColors([...new Set(input.tagColors.get(id) ?? [])]);
+    if (own !== null) {
       out.set(id, own);
       continue;
     }
@@ -62,15 +62,7 @@ export function tagColoring(input: TagColoringInput): TagColoringResult {
       ring = next;
     }
     const blended = mixColors(parts);
-    if (blended !== null) out.set(id, [tint(blended, nearest)]);
+    if (blended !== null) out.set(id, tint(blended, nearest));
   }
   return out;
-}
-
-/** Equal slices of a dot, from the top, clockwise; null for one colour (no slices). */
-export function slices(colors: readonly string[]): string | null {
-  if (colors.length < 2) return null;
-  const at = (i: number) => `${String(Math.round((i * 3600) / colors.length) / 10)}deg`;
-  const stops = colors.map((c, i) => `${c} ${at(i)} ${at(i + 1)}`);
-  return `conic-gradient(${stops.join(', ')})`;
 }

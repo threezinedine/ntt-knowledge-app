@@ -1,6 +1,7 @@
 import type { Tag } from '@km/core';
 import { describe, expect, it } from 'vitest';
 import {
+  blendColors,
   childShade,
   contrastRatio,
   contrastText,
@@ -137,5 +138,25 @@ describe('resolveTagColors', () => {
 
   it('a tag whose parent is gone counts as a root', () => {
     expect(resolveTagColors([tag('orphan', 'missing', '#00ff00')]).get('orphan')).toBe('#00ff00');
+  });
+});
+
+describe('blendColors', () => {
+  const chroma = (c: string | null) => {
+    const rgb = hexToRgb(c ?? '#000000');
+    return Math.max(...rgb) - Math.min(...rgb);
+  };
+  it('is one colour, and does not go muddy', () => {
+    expect(blendColors([])).toBeNull();
+    expect(blendColors(['#3366cc'])).toBe('#3366cc');
+    const [r, g, b] = hexToRgb(blendColors(['#ff0000', '#0000ff']) ?? '');
+    expect(r).toBeGreaterThan(200);
+    expect(b).toBeGreaterThan(200);
+    expect(g).toBeLessThan(20);
+    // Three pale hues, as sibling tags have: still clearly a colour.
+    expect(chroma(blendColors(['#99d1d1', '#9999d1', '#d199d1']))).toBeGreaterThan(40);
+  });
+  it('hues that cancel out leave the first one, not grey', () => {
+    expect(blendColors(['#ff0000', '#00ffff'])).toBe('#ff0000');
   });
 });

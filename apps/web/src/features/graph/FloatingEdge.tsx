@@ -2,6 +2,7 @@ import {
   BaseEdge,
   EdgeLabelRenderer,
   useInternalNode,
+  useViewportStore,
   type EdgeProps,
   type InternalNode,
 } from '@xyflow/react';
@@ -85,7 +86,11 @@ export function FloatingEdge({
   const highlight = edgeHighlight(useGraphHighlight(), source, target);
   const rename = useContext(EdgeRenameContext);
   const { showArrows, showLinkLabels, linkLabelOpacity } = useGraphSettings();
-  const { drag, start, enabled } = useEndDrag(id, { source, target });
+  const { drag, start, startNearest, enabled } = useEndDrag(id, { source, target });
+  // In coarse steps: the links are redrawn on a few zoom levels, not on every tick.
+  const gripScale = useViewportStore((s) =>
+    Math.max(1, 2 ** (Math.round(-2 * Math.log2(s.transform[2])) / 2)),
+  );
   if (!sourceNode || !targetNode) return null;
 
   const state = drag ? 'active' : highlight;
@@ -94,13 +99,14 @@ export function FloatingEdge({
     drag?.end === 'target' ? drag.at : toCircle(targetNode),
     source === target,
     drag ? undefined : data?.lane,
+    gripScale,
   );
 
   const editing = rename.editingId === id;
   const name = data?.name ?? (typeof label === 'string' ? label : '');
 
   return (
-    <>
+    <g onPointerDown={enabled && grips && !editing ? startNearest(grips) : undefined}>
       <BaseEdge
         id={id}
         path={path}
@@ -118,12 +124,12 @@ export function FloatingEdge({
         (['source', 'target'] as const).map((end) => (
           <circle
             key={end}
-            className={`km-edge-grip${drag?.end === end ? ' is-dragging' : ''}`}
+            className={`km-edge-grip${drag?.end === end ? ' is-dragging' : ''}${state === 'active' ? ' is-shown' : ''}`}
             data-end={end}
             cx={grips[end][0]}
             cy={grips[end][1]}
-            r={Math.min(5, grips.reach)}
-            strokeWidth={2 * Math.max(0, grips.reach - 5)}
+            r={Math.min(5 * gripScale, grips.reach)}
+            strokeWidth={2 * Math.max(0, grips.reach - 5 * gripScale)}
             onPointerDown={start(end)}
           />
         ))}
@@ -166,6 +172,6 @@ export function FloatingEdge({
           </div>
         </EdgeLabelRenderer>
       )}
-    </>
+    </g>
   );
 }

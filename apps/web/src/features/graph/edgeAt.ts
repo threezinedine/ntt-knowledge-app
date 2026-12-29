@@ -5,7 +5,11 @@
  * over each link.
  */
 export function edgeIdAt(canvas: Element, x: number, y: number): string | null {
-  for (const path of canvas.querySelectorAll<SVGPathElement>('.react-flow__edge-interaction')) {
+  // Last drawn first: where links cross, the one on top.
+  const paths = [
+    ...canvas.querySelectorAll<SVGPathElement>('.react-flow__edge-interaction'),
+  ].reverse();
+  for (const path of paths) {
     const toPath = path.getScreenCTM()?.inverse();
     if (!toPath || !path.isPointInStroke(new DOMPoint(x, y).matrixTransform(toPath))) continue;
     return path.closest('.react-flow__edge')?.getAttribute('data-id') ?? null;

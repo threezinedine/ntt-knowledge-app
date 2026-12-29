@@ -164,6 +164,41 @@ test.describe('editing on the graph', () => {
     expect(await ends()).toEqual([a.id, d.id, 'AB']);
   });
 
+  test('zoomed out, dragging the line itself moves its nearer end; a click still selects', async ({
+    page,
+    api,
+  }) => {
+    const { a, b, c, ab } = await triangle(api);
+    const d = await api.createNode({ title: 'Ddd', position: { x: 450, y: 250 } });
+    await ready(page);
+    for (let i = 0; i < 6; i++) await page.getByRole('button', { name: 'Zoom Out' }).click();
+    await page.waitForTimeout(400); // the zoom is animated
+    const ends = async () => {
+      const e = (await graphOf(page)).edges.find((x) => x.id === ab.id);
+      return [e?.fromId, e?.toId];
+    };
+    const dragLine = async (share: number, to: string) => {
+      const [pa, pb] = [await centre(page, a.id), await centre(page, b.id)];
+      const at = { x: pa.x + (pb.x - pa.x) * share, y: pa.y + (pb.y - pa.y) * share };
+      await page.mouse.click(at.x, at.y);
+      await expect(page.getByTestId(`rf__edge-${ab.id}`)).toHaveClass(/selected/);
+      expect(await ends()).toEqual([a.id, b.id]);
+      await page.mouse.down();
+      const target = await centre(page, to);
+      await page.mouse.move(target.x, target.y, { steps: 6 });
+      await page.mouse.up();
+    };
+    await dragLine(0.6, d.id);
+    await expect.poll(ends).toEqual([a.id, d.id]);
+    await expect(toast(page, 'Moved link “AB” to “Ddd”')).toBeVisible();
+    await page.keyboard.press('Alt+Shift+Z');
+    await expect.poll(ends).toEqual([a.id, b.id]);
+    await expect(toast(page, 'Restored “AB”')).toBeVisible();
+    await page.mouse.click(5, 5); // off the link
+    await dragLine(0.4, c.id);
+    await expect.poll(ends).toEqual([c.id, b.id]);
+  });
+
   test('the ends of diagonal links at a big dot can be grabbed; panels are no drop target', async ({
     page,
     api,

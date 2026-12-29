@@ -100,6 +100,22 @@ function hslToRgb([h, s, l]: [number, number, number]): Rgb {
 }
 
 /**
+ * Several colours as one, as strong as they are: a plain average of different
+ * hues turns grey, so it gets their own average saturation and lightness back.
+ * Hues that cancel out leave nothing to strengthen: then the first colour.
+ */
+export function blendColors(colors: readonly string[]): string | null {
+  const [first] = colors;
+  const mixed = mixColors(colors.map((color) => ({ color, weight: 1 })));
+  if (first === undefined || mixed === null || colors.length === 1) return first ?? null;
+  const own = colors.map((c) => rgbToHsl(hexToRgb(c)));
+  const mean = (i: 1 | 2) => own.reduce((sum, c) => sum + c[i], 0) / own.length;
+  const [h, s] = rgbToHsl(hexToRgb(mixed));
+  if (s < 0.05 && mean(1) >= 0.05) return first;
+  return rgbToHex(hslToRgb([h, mean(1), mean(2)]));
+}
+
+/**
  * A pale tint of the colour, `strength` 1 = itself, toward 0 = washed out
  * (less saturated, lighter): how a tag's colour looks on
  * untagged dots further away.

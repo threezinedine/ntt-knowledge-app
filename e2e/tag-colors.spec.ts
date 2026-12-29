@@ -60,10 +60,9 @@ test.describe('tag colours on the graph', () => {
     await expect.poll(() => rgbOf(page, 'Cell')).toEqual([0, 0, 255]); // not mixed with Hub's
     expect(await redness(page, 'Hub')).toBeGreaterThan(await redness(page, 'Near'));
     expect(await redness(page, 'Near')).toBeGreaterThan(await redness(page, 'Far'));
-    const sliced = (title: string) =>
-      page.locator('.react-flow__node', { hasText: title }).locator('.km-node');
-    await expect(sliced('Both')).toHaveCSS('background-image', /conic-gradient/);
-    await expect(sliced('Cell')).not.toHaveCSS('background-image', /conic-gradient/);
+    // Red and blue in one dot: a single colour with both in it.
+    const [r = 0, g = 0, b = 0] = await rgbOf(page, 'Both');
+    expect(Math.min(r, b)).toBeGreaterThan(g + 80);
     const grey = await rgbOf(page, 'Lone'); // nothing reaches it
     expect(Math.max(...grey) - Math.min(...grey)).toBeLessThan(40);
 
@@ -72,42 +71,17 @@ test.describe('tag colours on the graph', () => {
     const colours = panel.getByRole('region', { name: 'Tag colours' });
     await colours.getByRole('checkbox', { name: 'Colour dots by their tags' }).uncheck();
     await expect.poll(() => rgbOf(page, 'Hub')).toEqual(grey);
-    await expect(sliced('Both')).not.toHaveCSS('background-image', /conic-gradient/);
     await expect(colours.getByRole('slider').first()).toBeDisabled();
   });
 
-  test('a sliced dot: on the local graph, shaded or flat, and one colour while hovered', async ({
-    page,
-    api,
-    isMobile,
-  }) => {
-    test.skip(isMobile, 'Hovering and the settings panel: desktop.');
-    const red = await api.createTag('Red', null, '#ff0000');
+  test('the local graph shows the same colours', async ({ page, api, isMobile }) => {
+    test.skip(isMobile, 'The panel beside the editor.');
     const blue = await api.createTag('Blue', null, '#0000ff');
-    const both = await api.createNode({
-      title: 'Both',
-      position: { x: 0, y: 0 },
-      tagIds: [red.id, blue.id],
-    });
-    const other = await api.createNode({ title: 'Other', position: { x: 300, y: 0 } });
-    await api.createEdge(both.id, other.id, 'HAS');
-    const dot = page.locator('.react-flow__node', { hasText: 'Both' }).locator('.km-node');
-    const slices = /conic-gradient/;
-
-    await page.goto('/');
-    await expect(dot).toHaveCSS('background-image', slices); // shaded (the default here)
-    await dot.hover();
-    await expect(dot).not.toHaveCSS('background-image', slices);
-    await page.getByRole('button', { name: 'Graph Settings' }).click();
-    await expect(dot).toHaveCSS('background-image', slices);
-    await page.getByRole('checkbox', { name: /3D shading/ }).uncheck();
-    await expect(dot).toHaveCSS('background-image', /^conic-gradient/);
-
-    await page.goto(`/nodes/${other.id}`);
-    const local = page.getByRole('region', { name: 'Local graph' });
-    await expect(
-      local.locator('.react-flow__node', { hasText: 'Both' }).locator('.km-node'),
-    ).toHaveCSS('background-image', slices);
+    const a = await api.createNode({ title: 'Alpha', tagIds: [blue.id] });
+    const b = await api.createNode({ title: 'Beta' });
+    await api.createEdge(a.id, b.id, 'HAS');
+    await page.goto(`/nodes/${b.id}`);
+    await expect.poll(() => rgbOf(page, 'Alpha')).toEqual([0, 0, 255]);
   });
 
   test('says why every dot is grey when no tag has a colour', async ({ page, api, isMobile }) => {

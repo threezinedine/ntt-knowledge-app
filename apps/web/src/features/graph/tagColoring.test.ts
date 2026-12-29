@@ -1,7 +1,7 @@
 import type { Edge } from '@km/core';
 import { describe, expect, it } from 'vitest';
-import { hexToRgb } from '../tags/colors';
-import { slices, tagColoring } from './tagColoring';
+import { blendColors, hexToRgb } from '../tags/colors';
+import { tagColoring } from './tagColoring';
 
 const edge = (fromId: string, toId: string): Edge => ({
   id: `${fromId}-${toId}`,
@@ -27,13 +27,17 @@ describe('tagColoring', () => {
       edges: [edge('a', 'b'), edge('b', 'c')],
       tagColors: new Map([
         ['a', [RED]],
-        ['b', [RED, BLUE, RED]], // a colour twice is one slice
+        ['b', [RED, BLUE, RED]], // a colour twice counts once
         ['c', [BLUE]],
       ]),
       fade: 0.5,
       reach: 3,
     });
-    expect(Object.fromEntries(colors)).toEqual({ a: [RED], b: [RED, BLUE], c: [BLUE] });
+    expect(Object.fromEntries(colors)).toEqual({
+      a: RED,
+      b: blendColors([RED, BLUE]),
+      c: BLUE,
+    });
   });
 
   it('untagged dots take a paler colour along links, both directions, up to the reach', () => {
@@ -51,7 +55,7 @@ describe('tagColoring', () => {
       fade: 0.5,
       reach: 3,
     });
-    const at = (id: string) => chroma(colors.get(id)?.[0]);
+    const at = (id: string) => chroma(colors.get(id));
     expect(at('tagged')).toBeGreaterThan(at('b'));
     expect(at('b')).toBeGreaterThan(at('c'));
     expect(at('c')).toBeGreaterThan(at('d'));
@@ -71,16 +75,9 @@ describe('tagColoring', () => {
       fade: 0.6,
       reach: 3,
     });
-    const [xr, , xb] = hexToRgb(colors.get('x')?.[0] ?? '');
-    const [yr, , yb] = hexToRgb(colors.get('y')?.[0] ?? '');
+    const [xr, , xb] = hexToRgb(colors.get('x') ?? '');
+    const [yr, , yb] = hexToRgb(colors.get('y') ?? '');
     expect(xr).toBeGreaterThan(xb);
     expect(yb).toBeGreaterThan(yr);
-  });
-});
-
-describe('slices', () => {
-  it('splits a dot evenly; one colour needs none', () => {
-    expect(slices([RED])).toBeNull();
-    expect(slices([RED, BLUE])).toBe('conic-gradient(#ff0000 0deg 180deg, #0000ff 180deg 360deg)');
   });
 });

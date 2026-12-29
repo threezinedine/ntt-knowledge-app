@@ -84,7 +84,8 @@ last edit, with a quote from the text. Letters typed plain find marked ones ("du
 "đường"); marks that are typed must be there, the text may have more (so a word matches
 while it is typed), a tone on either vowel of a pair (hòa = hoà). Matched in JS, not SQL: LIKE only folds ASCII.
 The graph's tag colours (graph settings `colorByTag`, default on; the user's choice): a dot
-shows its **own** tags' colours, one slice each; only dots without a coloured tag take a paler
+shows its **own** tags' colours, mixed into one that stays vivid (`blendColors`; the user found
+slices ugly); only dots without a coloured tag take a paler
 blend from their neighbours. Any tag may pick a colour; without one it gets a shade of its
 parent's (siblings spread wide in hue, to tell dots apart). The best-linked dots get a ring
 and glow (`hubs`, default 5): the user missed it when it was gone, keep it.

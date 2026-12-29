@@ -101,6 +101,8 @@ export function edgeGeometry(
   target: Circle,
   isSelfLoop: boolean,
   lane: EdgeLane = { offset: 0, loopIndex: 0 },
+  /** Flow units per screen pixel for the grips, so they don't shrink with the zoom. */
+  gripScale = 1,
 ): EdgeGeometry {
   if (isSelfLoop) return selfLoop(source, lane.loopIndex);
 
@@ -122,7 +124,7 @@ export function edgeGeometry(
     const uy = dy / length;
     const sx = source.cx + ux * source.r;
     const sy = source.cy + uy * source.r;
-    const gap = Math.min(GRIP_GAP, (length - source.r - target.r) / 4);
+    const gap = Math.min(GRIP_GAP * gripScale, (length - source.r - target.r) / 4);
     const tx = target.cx - ux * target.r;
     const ty = target.cy - uy * target.r;
     return {
@@ -133,7 +135,7 @@ export function edgeGeometry(
       grips: {
         source: [sx + ux * gap, sy + uy * gap],
         target: [tx - ux * gap, ty - uy * gap],
-        reach: gripReach(length - source.r - target.r, gap),
+        reach: gripReach(length - source.r - target.r, gap, gripScale),
       },
     };
   }
@@ -146,7 +148,7 @@ export function edgeGeometry(
   const cy = (source.cy + target.cy) / 2 + ny * lane.offset * 2;
   const [sx, sy] = towards(source, cx, cy);
   const [tx, ty] = towards(target, cx, cy);
-  const gap = Math.min(GRIP_GAP, (length - source.r - target.r) / 4);
+  const gap = Math.min(GRIP_GAP * gripScale, (length - source.r - target.r) / 4);
   return {
     path: `M ${sx},${sy} Q ${cx},${cy} ${tx},${ty}`,
     labelX: 0.25 * sx + 0.5 * cx + 0.25 * tx,
@@ -156,12 +158,13 @@ export function edgeGeometry(
     grips: {
       source: towards({ ...source, r: source.r + gap }, cx, cy),
       target: towards({ ...target, r: target.r + gap }, cx, cy),
-      reach: gripReach(length - source.r - target.r, gap),
+      reach: gripReach(length - source.r - target.r, gap, gripScale),
     },
   };
 }
 
-const gripReach = (between: number, gap: number) => Math.min(GRIP_REACH, (between - 2 * gap) / 2);
+const gripReach = (between: number, gap: number, scale: number) =>
+  Math.min(GRIP_REACH * scale, (between - 2 * gap) / 2);
 
 /** Point on the circle's rim in the direction of (x, y). */
 function towards({ cx, cy, r }: Circle, x: number, y: number): [number, number] {

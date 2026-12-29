@@ -72,8 +72,8 @@ Links are directed and named: _from_ → **relation** → _to_. The relation is 
   to 1, 2 or 3 links away (its own depth setting, remembered on the device). It arranges
   itself; click a dot to open that note. The panel folds away.
 - Rename a link in place (double-click it on the graph, or use its menu), or delete it.
-- Move a link to another note: on the graph, point at the link, then drag the round grip at
-  either end onto another dot. Let go anywhere else and the link goes back; undo works here too.
+- Move a link to another note: on the graph, drag the link itself onto another dot;
+  the end nearer to where you grabbed it moves. Let go anywhere else and the link goes back; undo works here too.
 - Two notes can have several links between them, in either direction, and a note can
   link to itself. Each one is drawn separately.
 
@@ -126,8 +126,8 @@ The home screen shows all notes as dots on a 2D canvas.
   pushes nearby dots aside, and they settle back once you move on.
 - **Size shows connections.** The best-linked note gets the biggest dot and the
   least-linked the smallest, so hubs stand out even in a small graph.
-- **Dots are coloured by their tags.** A note with several tags shows a slice of each
-  colour. A note without a coloured tag takes a paler blend from the notes it is linked to,
+- **Dots are coloured by their tags.** A note with several tags shows their colours
+  mixed into one. A note without a coloured tag takes a paler blend from the notes it is linked to,
   fading with each step; if nothing reaches it, it stays grey. You can turn the colours off
   in the graph settings.
 - **Dots look round**: each is shaded like a small lit ball with a soft shadow, on a

@@ -1162,7 +1162,6 @@ button.subtle.panel-toggle {
   position: relative;
   border-radius: 50%;
   background-color: var(--node-color);
-  background-image: var(--node-slices, none);
   box-shadow: var(--node-ring), var(--node-glow), var(--node-shadow);
   transition:
     opacity var(--dur-fast) var(--ease-out),
@@ -1174,8 +1173,7 @@ button.subtle.panel-toggle {
   --node-shadow: 0 calc(var(--r, 8px) * 0.12) calc(var(--r, 8px) * 0.35) rgb(0 0 0 / 50%);
   background-image:
     radial-gradient(circle at 34% 28%, rgb(255 255 255 / 55%), rgb(255 255 255 / 0%) 46%),
-    radial-gradient(circle at 50% 50%, rgb(0 0 0 / 0%) 52%, rgb(0 0 0 / 38%) 100%),
-    var(--node-slices, none);
+    radial-gradient(circle at 50% 50%, rgb(0 0 0 / 0%) 52%, rgb(0 0 0 / 38%) 100%);
 }
 /* The dot's wrapper is a square whose corners would cover the ends of links. */
 .react-flow__node-circle {
@@ -1190,7 +1188,6 @@ button.subtle.panel-toggle {
   font-weight: 700;
 }
 .km-node--active {
-  --node-slices: none !important; /* over the inline style: hovered is one colour */
   background-color: var(--graph-accent);
   --node-glow: 0 0 0 4px rgb(139 108 246 / 25%), 0 0 18px 2px rgb(139 108 246 / 55%);
 }
@@ -1285,6 +1282,7 @@ button.subtle.panel-toggle {
 }
 .react-flow__edge:hover .km-edge-grip,
 .react-flow__edge.selected .km-edge-grip,
+.km-edge-grip.is-shown,
 .km-edge-grip.is-dragging {
   opacity: 1;
 }

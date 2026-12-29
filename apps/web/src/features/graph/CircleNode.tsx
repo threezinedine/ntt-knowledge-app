@@ -26,7 +26,6 @@ export function CircleNode({ id, data, selected }: NodeProps<KmFlowNode>) {
     width: size,
     height: size,
     '--node-color': data.color,
-    '--node-slices': data.slices ?? 'none',
     '--r': `${String(data.radius)}px`,
   } as CSSProperties;
 

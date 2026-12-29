@@ -15,7 +15,7 @@ export interface EdgeMove {
 /** Null where links can't be changed. */
 export const EdgeMoveContext = createContext<EdgeMove | null>(null);
 
-/** Dropping this close to a dot's rim still means the dot (flow units). */
+/** Dropping this close to a dot's rim still means the dot (px; at least as many flow units). */
 const SNAP = 16;
 /** A press that moved less than this (px) is a click on the link, not a drag. */
 const DRAG_START = 4;
@@ -25,9 +25,10 @@ export function dotAt(
   point: { x: number; y: number },
   dots: readonly { id: string; circle: Circle }[],
   except: string,
+  snap = SNAP,
 ): string | null {
   let best: string | null = null;
-  let bestGap = SNAP;
+  let bestGap = snap;
   for (const { id, circle } of dots) {
     if (id === except) continue;
     const gap = Math.hypot(point.x - circle.cx, point.y - circle.cy) - circle.r;
@@ -46,7 +47,7 @@ export interface EndDrag {
 }
 
 /**
- * Dragging a link's end onto another dot. Let go anywhere else (or press
+ * Dragging a link's end onto another dot, by its grip or by the line itself. Let go anywhere else (or press
  * Escape) and the link is back where it was: nothing changes until the drop.
  */
 export function useEndDrag(edgeId: string, ends: Record<EdgeEnd, string>) {
@@ -78,7 +79,7 @@ export function useEndDrag(edgeId: string, ends: Record<EdgeEnd, string>) {
       // Over the minimap, a panel or outside: not onto a dot hidden under it.
       const over = document.elementFromPoint(e.clientX, e.clientY);
       const onCanvas = over !== null && over.closest('.react-flow__pane') !== null;
-      target = onCanvas ? dotAt(point, dots, fixed) : null;
+      target = onCanvas ? dotAt(point, dots, fixed, SNAP / Math.min(1, flow.getZoom())) : null;
       const dot = dots.find((d) => d.id === target);
       setDrag({ end, at: dot?.circle ?? { cx: point.x, cy: point.y, r: 0 } });
     };
@@ -118,5 +119,15 @@ export function useEndDrag(edgeId: string, ends: Record<EdgeEnd, string>) {
     window.addEventListener('pointercancel', onCancel);
     window.addEventListener('keydown', onKey, true);
   };
-  return { drag, start, enabled: context !== null };
+  /** A press anywhere on the link: the end nearer to it comes along. */
+  const startNearest = (grips: Record<EdgeEnd, [number, number]>) => (event: PointerEvent) => {
+    if (event.shiftKey) return; // a box selection
+    const { x, y } = flow.screenToFlowPosition(
+      { x: event.clientX, y: event.clientY },
+      { snapToGrid: false },
+    );
+    const away = ([gx, gy]: [number, number]) => Math.hypot(x - gx, y - gy);
+    start(away(grips.source) < away(grips.target) ? 'source' : 'target')(event);
+  };
+  return { drag, start, startNearest, enabled: context !== null };
 }
