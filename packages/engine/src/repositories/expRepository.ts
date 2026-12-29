@@ -8,7 +8,7 @@ export type ExpRepository = ReturnType<typeof createExpRepository>;
 
 /**
  * What EXP is computed from: live tags, live nodes' word counts and tags,
- * and the answered whys of their live 5 Whys sessions.
+ * the answered whys of their live 5 Whys sessions, and their links.
  * Reads the cached `content_words`, never the content itself. Invariant:
  * every writer of `nodes.content` also sets `content_words` (today only
  * nodeRepository create/update do).
@@ -29,6 +29,15 @@ export function createExpRepository({ db }: RepoContext) {
       WHERE w.deleted_at IS NULL`,
   );
 
+  // Both ends live: after a sync a node's tombstone may arrive without its links' ones.
+  const selectLinks = db.prepare(
+    `SELECT e.from_id, e.to_id
+       FROM edges e
+       JOIN nodes a ON a.id = e.from_id AND a.deleted_at IS NULL
+       JOIN nodes b ON b.id = e.to_id AND b.deleted_at IS NULL
+      WHERE e.deleted_at IS NULL AND e.from_id <> e.to_id`,
+  );
+
   /** Node id → depth of every answered why in its live sessions. */
   function whyDepthsByNode(): Map<string, number[]> {
     const out = new Map<string, number[]>();
@@ -46,14 +55,31 @@ export function createExpRepository({ db }: RepoContext) {
     return out;
   }
 
+  /** Node id → the other live nodes it has a link with (never itself, each once). */
+  function linkedByNode(): Map<string, Set<string>> {
+    const out = new Map<string, Set<string>>();
+    const add = (id: string, other: string) => {
+      const set = out.get(id);
+      if (set) set.add(other);
+      else out.set(id, new Set([other]));
+    };
+    for (const { from_id, to_id } of selectLinks.all() as { from_id: string; to_id: string }[]) {
+      add(from_id, to_id);
+      add(to_id, from_id);
+    }
+    return out;
+  }
+
   /** Every live node with its id. Both readers below use it, so /exp and /exp/nodes agree. */
   function liveNodes(): (ExpNode & { id: string })[] {
     const whyDepths = whyDepthsByNode();
+    const linked = linkedByNode();
     return (selectNodes.all() as { id: string; words: number; tag_ids: unknown }[]).map((r) => ({
       id: r.id,
       words: r.words,
       tagIds: parseTagIds(r.tag_ids),
       whyDepths: whyDepths.get(r.id) ?? [],
+      linked: linked.get(r.id)?.size ?? 0,
     }));
   }
 
@@ -65,10 +91,11 @@ export function createExpRepository({ db }: RepoContext) {
         id: r.id,
         parentId: r.parent_id,
       }));
-      const nodes = liveNodes().map(({ words, tagIds, whyDepths }) => ({
+      const nodes = liveNodes().map(({ words, tagIds, whyDepths, linked }) => ({
         words,
         tagIds,
         whyDepths,
+        linked,
       }));
       return { tags, nodes };
     },

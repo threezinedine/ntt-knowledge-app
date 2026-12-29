@@ -1,52 +1,32 @@
 import type { Edge } from '@km/core';
-import { mixColors, tint, vivid } from '../tags/colors';
+import { mixColors, tint } from '../tags/colors';
 
 /**
- * Experimental: colour the graph by tags. The n biggest dots (most links, or
- * most EXP) take the mix of their tags' colours, and that colour spreads to
- * every linked dot, ring by ring, as a paler tint each step. The big dots
- * show it at full strength (and stand out), so it's clear whose colour a pale
- * dot carries. Where colours from two big dots meet they blend, the nearer one
- * counting more. Dots no colour reaches keep their usual one.
+ * Colours the graph by tags: a dot shows the colours of its own tags, one slice
+ * each. A dot without a coloured tag takes a paler blend from the coloured ones
+ * around it: nearer ones count more, and it fades with each step away. Dots
+ * nothing reaches keep their usual colour.
  */
 export interface TagColoringInput {
   nodeIds: readonly string[];
   edges: readonly Edge[];
   /** Node id → its tags' colours (already resolved, uncoloured tags left out). */
   tagColors: ReadonlyMap<string, readonly string[]>;
-  /** Node id → how big it is (links or EXP); bigger first. */
-  score: ReadonlyMap<string, number>;
-  /** How many big dots get a colour. */
-  hubs: number;
   /** Strength left after each step away (0–1). */
   fade: number;
-  /** How many steps away the colour still reaches. */
+  /** How many steps away a colour still reaches. */
   reach: number;
 }
 
-/** The big dots that get a colour: only ones with a coloured tag, biggest first (ties by id). */
-export function pickHubs(
-  input: Pick<TagColoringInput, 'nodeIds' | 'tagColors' | 'score' | 'hubs'>,
-) {
-  return input.nodeIds
-    .filter((id) => (input.tagColors.get(id)?.length ?? 0) > 0)
-    .sort((a, b) => (input.score.get(b) ?? 0) - (input.score.get(a) ?? 0) || (a < b ? -1 : 1))
-    .slice(0, Math.max(0, input.hubs));
-}
-
-export interface TagColoringResult {
-  /** Node id → colour, for every dot a hub's colour reaches (the rest are left out). */
-  colors: Map<string, string>;
-  /** The big dots themselves (drawn so they stand out). */
-  hubs: Set<string>;
-}
+/** Node id → its colours: its tags' (one or more), or the one it takes from its neighbours. */
+export type TagColoringResult = ReadonlyMap<string, readonly string[]>;
 
 export function tagColoring(input: TagColoringInput): TagColoringResult {
   const neighbours = new Map<string, string[]>();
   const link = (a: string, b: string) => {
-    const list = neighbours.get(a) ?? [];
-    list.push(b);
-    neighbours.set(a, list);
+    const list = neighbours.get(a);
+    if (list) list.push(b);
+    else neighbours.set(a, [b]);
   };
   for (const { fromId, toId } of input.edges) {
     if (fromId === toId) continue;
@@ -54,43 +34,43 @@ export function tagColoring(input: TagColoringInput): TagColoringResult {
     link(toId, fromId);
   }
 
-  const hubs = pickHubs(input);
-  const hubColor = new Map<string, string>();
-  for (const id of hubs) {
-    const color = mixColors((input.tagColors.get(id) ?? []).map((c) => ({ color: c, weight: 1 })));
-    if (color !== null) hubColor.set(id, vivid(color));
-  }
-
-  // Per dot: every hub colour that reaches it, with its strength there.
-  const reached = new Map<string, { color: string; weight: number }[]>();
-  for (const [hub, color] of hubColor) {
-    let ring = [hub];
-    const seen = new Set(ring);
+  const out = new Map<string, readonly string[]>();
+  for (const id of input.nodeIds) {
+    const own = [...new Set(input.tagColors.get(id) ?? [])];
+    if (own.length > 0) {
+      out.set(id, own);
+      continue;
+    }
+    // Outwards from the uncoloured dot, ring by ring.
+    const parts: { color: string; weight: number }[] = [];
+    const seen = new Set([id]);
+    let ring = [id];
+    let nearest = 0; // strength of the first ring with a colour in it
     for (let step = 1; step <= input.reach && ring.length > 0; step++) {
       const weight = input.fade ** step;
       const next: string[] = [];
-      for (const id of ring) {
-        for (const n of neighbours.get(id) ?? []) {
+      for (const at of ring) {
+        for (const n of neighbours.get(at) ?? []) {
           if (seen.has(n)) continue;
           seen.add(n);
           next.push(n);
-          const list = reached.get(n) ?? [];
-          list.push({ color, weight });
-          reached.set(n, list);
+          const colors = new Set(input.tagColors.get(n) ?? []);
+          for (const color of colors) parts.push({ color, weight: weight / colors.size });
+          if (colors.size > 0 && nearest === 0) nearest = weight;
         }
       }
       ring = next;
     }
-  }
-
-  const out = new Map(hubColor); // a hub keeps its own colour, nearby hubs don't tint it
-  for (const [id, parts] of reached) {
-    if (out.has(id)) continue;
     const blended = mixColors(parts);
-    if (blended === null) continue;
-    // As strong as the nearest hub's colour is here: paler further out.
-    const strength = Math.max(...parts.map((p) => p.weight));
-    out.set(id, tint(blended, strength));
+    if (blended !== null) out.set(id, [tint(blended, nearest)]);
   }
-  return { colors: out, hubs: new Set(hubColor.keys()) };
+  return out;
+}
+
+/** Equal slices of a dot, from the top, clockwise; null for one colour (no slices). */
+export function slices(colors: readonly string[]): string | null {
+  if (colors.length < 2) return null;
+  const at = (i: number) => `${String(Math.round((i * 3600) / colors.length) / 10)}deg`;
+  const stops = colors.map((c, i) => `${c} ${at(i)} ${at(i + 1)}`);
+  return `conic-gradient(${stops.join(', ')})`;
 }

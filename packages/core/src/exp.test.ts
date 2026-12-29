@@ -5,6 +5,8 @@ import {
   DEFAULT_LEVEL_CONFIG,
   expSnapshot,
   levelConfigSchema,
+  linksExp,
+  receivedLevelConfigSchema,
   levelFor,
   nodeExp,
   whysExp,
@@ -77,7 +79,11 @@ describe('computeTagExp', () => {
   ];
 
   it('adds a node to its tags and every ancestor', () => {
-    const totals = computeTagExp(tags, [{ words: 0, tagIds: ['cpu'], whyDepths: [] }], config);
+    const totals = computeTagExp(
+      tags,
+      [{ words: 0, tagIds: ['cpu'], whyDepths: [], linked: 0 }],
+      config,
+    );
     expect(totals.get('cpu')).toEqual({ exp: 10, nodeCount: 1 });
     expect(totals.get('computer')).toEqual({ exp: 10, nodeCount: 1 });
     expect(totals.get('gpu')).toEqual({ exp: 0, nodeCount: 0 });
@@ -86,18 +92,22 @@ describe('computeTagExp', () => {
   it('counts a node once per field, however many of its tags lie below it', () => {
     const totals = computeTagExp(
       tags,
-      [{ words: 0, tagIds: ['cpu', 'gpu', 'computer'], whyDepths: [] }],
+      [{ words: 0, tagIds: ['cpu', 'gpu', 'computer'], whyDepths: [], linked: 0 }],
       config,
     );
     expect(totals.get('computer')).toEqual({ exp: 10, nodeCount: 1 });
   });
 
   it('adds 5 Whys EXP to the node, so to all its fields', () => {
-    const totals = computeTagExp(tags, [{ words: 0, tagIds: ['cpu'], whyDepths: [1, 2] }], {
-      ...config,
-      expPerWhy: 3,
-      maxWhysExpPerNode: 100,
-    });
+    const totals = computeTagExp(
+      tags,
+      [{ words: 0, tagIds: ['cpu'], whyDepths: [1, 2], linked: 0 }],
+      {
+        ...config,
+        expPerWhy: 3,
+        maxWhysExpPerNode: 100,
+      },
+    );
     expect(totals.get('cpu')).toEqual({ exp: 10 + 3 + 6, nodeCount: 1 });
     expect(totals.get('computer')).toEqual({ exp: 19, nodeCount: 1 });
   });
@@ -109,7 +119,7 @@ describe('computeTagExp', () => {
     ];
     const totals = computeTagExp(
       cyclic,
-      [{ words: 0, tagIds: ['a', 'gone'], whyDepths: [] }],
+      [{ words: 0, tagIds: ['a', 'gone'], whyDepths: [], linked: 0 }],
       config,
     );
     expect(totals.get('a')?.exp).toBe(10);
@@ -133,8 +143,8 @@ describe('expSnapshot', () => {
     const snapshot = expSnapshot(
       [{ id: 'cpu', parentId: null }],
       [
-        { words: 0, tagIds: ['cpu'], whyDepths: [] },
-        { words: 0, tagIds: ['cpu'], whyDepths: [] },
+        { words: 0, tagIds: ['cpu'], whyDepths: [], linked: 0 },
+        { words: 0, tagIds: ['cpu'], whyDepths: [], linked: 0 },
       ],
       config,
     );
@@ -144,5 +154,22 @@ describe('expSnapshot', () => {
         { tagId: 'cpu', exp: 20, nodeCount: 2, level: 2, levelStartExp: 20, nextLevelExp: 50 },
       ],
     });
+  });
+});
+
+describe('linksExp', () => {
+  it('counts each linked note, up to the cap', () => {
+    const c = levelConfigSchema.parse({ expPerLink: 5, maxLinksExpPerNode: 12 });
+    expect([0, 1, 2, 3].map((n) => linksExp(n, c))).toEqual([0, 5, 10, 12]);
+  });
+});
+
+describe('receivedLevelConfigSchema', () => {
+  it("keeps the hub's numbers when a newer hub sends a key it doesn't know", () => {
+    const sent = { expPerNode: 99, fromTheFuture: 1 };
+    expect(receivedLevelConfigSchema.parse(sent)).toEqual(
+      levelConfigSchema.parse({ expPerNode: 99 }),
+    );
+    expect(levelConfigSchema.safeParse(sent).success).toBe(false); // the hub's file: a typo
   });
 });

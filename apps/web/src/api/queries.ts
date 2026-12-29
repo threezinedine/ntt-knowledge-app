@@ -1,5 +1,6 @@
 import { liveWikilinks, titleKey } from '@km/core';
 import type {
+  NodeExp,
   CreateEdgeInput,
   CreateNodeInput,
   CreateTagInput,
@@ -52,7 +53,7 @@ export const keys = {
   wikilinks: ['graph', 'wikilinks'] as const,
   relations: ['relations'] as const,
   tags: ['tags'] as const,
-  /** Derived from nodes + tags: invalidated by any write to either. */
+  /** Derived from nodes, tags and links: invalidated by writes to any of them. */
   exp: ['exp'] as const,
   /** Under 'exp': whatever makes EXP stale makes this stale too. */
   nodeExp: ['exp', 'nodes'] as const,
@@ -279,8 +280,11 @@ export function useAnswerReview() {
 }
 
 /** Only fetched while something needs it (the graph's tag colours). */
-export const useNodeExp = (enabled: boolean) =>
-  useQuery({ queryKey: keys.nodeExp, queryFn: api.nodeExp, enabled });
+export const useNodeTags = (enabled: boolean) =>
+  useQuery({ queryKey: keys.nodeExp, queryFn: api.nodeExp, enabled, select: tagsOfNodes });
+
+/** Without the EXP: the same data (by identity) until a node's tags change. */
+const tagsOfNodes = (nodes: NodeExp[]) => nodes.map(({ id, tagIds }) => ({ id, tagIds }));
 
 export const useGraph = () => useQuery({ queryKey: keys.graph, queryFn: api.graph });
 
@@ -295,7 +299,7 @@ export const useTags = () => useQuery({ queryKey: keys.tags, queryFn: api.tags.l
 
 /**
  * Anything touching nodes or edges can change lists, the graph and neighbour
- * panels; node creates/deletes also change EXP.
+ * panels; creating or deleting them also changes EXP.
  */
 function useInvalidateGraph({ exp = false } = {}) {
   const qc = useQueryClient();
@@ -444,7 +448,7 @@ export function useSyncPendingWikilinks(enabled: boolean) {
 }
 
 export function useCreateEdge() {
-  const invalidate = useInvalidateGraph();
+  const invalidate = useInvalidateGraph({ exp: true });
   return useMutation({
     mutationFn: (input: CreateEdgeInput) => api.edges.create(input),
     onSuccess: invalidate,
@@ -461,7 +465,7 @@ export function useUpdateEdge() {
 }
 
 export function useDeleteEdge() {
-  const invalidate = useInvalidateGraph();
+  const invalidate = useInvalidateGraph({ exp: true });
   // onSettled: the canvas removes the edge optimistically, so resync on failure too.
   return useMutation({ mutationFn: (id: string) => api.edges.remove(id), onSettled: invalidate });
 }

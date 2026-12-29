@@ -99,16 +99,10 @@ function hslToRgb([h, s, l]: [number, number, number]): Rgb {
   return [f(0) * 255, f(8) * 255, f(4) * 255];
 }
 
-/** The same hue at full strength: what a big dot on the graph shows. */
-export function vivid(color: string): string {
-  const [h, s, l] = rgbToHsl(hexToRgb(color));
-  if (s < 0.05) return color; // grey stays grey
-  return rgbToHex(hslToRgb([h, Math.max(s, 0.85), Math.min(0.6, Math.max(0.45, l))]));
-}
-
 /**
  * A pale tint of the colour, `strength` 1 = itself, toward 0 = washed out
- * (less saturated, lighter): how a big dot's colour looks further away.
+ * (less saturated, lighter): how a tag's colour looks on
+ * untagged dots further away.
  */
 export function tint(color: string, strength: number): string {
   const [h, s, l] = rgbToHsl(hexToRgb(color));
@@ -117,8 +111,10 @@ export function tint(color: string, strength: number): string {
   return rgbToHex(hslToRgb([h, s * (0.3 + 0.7 * k), lightness]));
 }
 
-/** How far apart (in hue degrees) the first and last child of a tag end up. */
-const CHILD_HUE_SPREAD = 40;
+/** Hue degrees between neighbouring siblings: enough to tell their dots apart... */
+const CHILD_HUE_STEP = 45;
+/** ...and at most this far from the first to the last. */
+const MAX_CHILD_HUE_SPREAD = 120;
 /** Each level down moves this share of the way to white: always paler, never white. */
 const CHILD_PALER = 0.28;
 /** ...and keeps this much of its parent's saturation (a parent looks bolder). */
@@ -134,23 +130,24 @@ export function lightnessOf(color: string): number {
 /**
  * The i-th of n children's shade of its parent's colour: always paler (lighter,
  * less saturated) than the parent, so the parent looks the boldest, and set
- * apart from its siblings by a small hue shift. (Pure white has nothing paler:
+ * apart from its siblings by a hue shift wide enough to tell them apart as dots. (Pure white has nothing paler:
  * its children stay white.)
  */
 export function childShade(parent: string, index: number, count: number): string {
   const [h, s, l] = rgbToHsl(hexToRgb(parent));
   const spread = count <= 1 ? 0 : index / (count - 1) - 0.5; // -0.5 … 0.5
   const grey = s < 0.05;
-  const hue = grey ? h : (h + spread * CHILD_HUE_SPREAD + 360) % 360;
+  const hue = grey
+    ? h
+    : (h + spread * Math.min(MAX_CHILD_HUE_SPREAD, CHILD_HUE_STEP * (count - 1)) + 360) % 360;
   const paler = grey ? CHILD_PALER + (spread + 0.5) * GREY_PALER_SPREAD : CHILD_PALER;
   return rgbToHex(hslToRgb([hue, s * CHILD_SATURATION, l + (1 - l) * paler]));
 }
 
 /**
- * Every tag's colour: a top-level tag uses its own (or none), a tag below
- * it gets a shade of its parent's, set apart from its siblings (ordered by
- * id, so renaming doesn't shuffle them). Colours picked for nested tags are
- * ignored. A tag under an uncoloured root has none either.
+ * Every tag's colour: its own if it has one, else a shade of its parent's, set
+ * apart from its siblings (ordered by id, so renaming doesn't shuffle them).
+ * Without either it has none.
  */
 export function resolveTagColors(tags: readonly Tag[]): Map<string, string | null> {
   const known = new Set(tags.map((t) => t.id));
@@ -163,14 +160,15 @@ export function resolveTagColors(tags: readonly Tag[]): Map<string, string | nul
     children.set(parent, list);
   }
   const out = new Map<string, string | null>();
-  const visit = (tag: Tag, color: string | null) => {
+  const visit = (tag: Tag, inherited: string | null) => {
     if (out.has(tag.id)) return; // cycle guard
+    const color = tag.color ?? inherited;
     out.set(tag.id, color);
     const kids = [...(children.get(tag.id) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
     kids.forEach((kid, i) => {
       visit(kid, color === null ? null : childShade(color, i, kids.length));
     });
   };
-  for (const root of children.get(null) ?? []) visit(root, root.color);
+  for (const root of children.get(null) ?? []) visit(root, null);
   return out;
 }

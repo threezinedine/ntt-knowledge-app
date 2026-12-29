@@ -20,85 +20,121 @@ const redness = async (page: Page, title: string) => {
   return r - (g + b) / 2;
 };
 
-test.describe('tag colours on the graph (experimental)', () => {
-  test('the biggest dot takes its tag colour and it fades out along the links', async ({
+test.describe('tag colours on the graph', () => {
+  test('a dot takes the colours of its own tags, an untagged one a paler one from its links', async ({
     page,
     api,
     isMobile,
   }) => {
     test.skip(isMobile, 'Uses the settings panel beside the canvas.');
     const science = await api.createTag('Science', null, '#ff0000');
-    const physics = await api.createTag('Physics', science.id);
+    const physics = await api.createTag('Physics', science.id); // a shade of red
+    const biology = await api.createTag('Biology', science.id, '#0000ff'); // its own colour
+    const at = (x: number, y: number) => ({ x, y });
     const hub = await api.createNode({
       title: 'Hub',
-      position: { x: 0, y: 0 },
+      position: at(0, 0),
       tagIds: [physics.id],
     });
-    const near = await api.createNode({ title: 'Near', position: { x: 300, y: 0 } });
-    const far = await api.createNode({ title: 'Far', position: { x: 600, y: 0 } });
-    const other = await api.createNode({ title: 'Other', position: { x: 0, y: 300 } });
-    await api.createNode({ title: 'Lone', position: { x: 600, y: 300 } });
+    const near = await api.createNode({ title: 'Near', position: at(300, 0) });
+    const far = await api.createNode({ title: 'Far', position: at(600, 0) });
+    const cell = await api.createNode({
+      title: 'Cell',
+      position: at(0, 300),
+      tagIds: [biology.id],
+    });
+    await api.createNode({
+      title: 'Both',
+      position: at(300, 300),
+      tagIds: [science.id, biology.id],
+    });
+    await api.createNode({ title: 'Lone', position: at(600, 300) });
     await api.createEdge(hub.id, near.id, 'HAS');
     await api.createEdge(far.id, near.id, 'HAS'); // pointing back still spreads
-    await api.createEdge(other.id, hub.id, 'HAS');
+    await api.createEdge(cell.id, hub.id, 'HAS');
 
     await page.goto('/');
-    await page.getByRole('button', { name: 'Graph Settings' }).click();
-    const panel = page.getByRole('region', { name: 'Graph settings', exact: true });
-    const colours = panel.getByRole('region', { name: 'Tag colours (experimental)' });
-    await expect(colours.getByRole('slider', { name: 'Coloured big dots' })).toBeDisabled();
-    const before = await rgbOf(page, 'Hub');
-
-    await colours.getByRole('checkbox', { name: 'Colour dots by their tags' }).check();
-    // A shade of the root's red, not the grey it had.
-    await expect.poll(() => redness(page, 'Hub')).toBeGreaterThan(100);
-    expect(await rgbOf(page, 'Hub')).not.toEqual(before);
-    await expect.poll(async () => (await redness(page, 'Near')) > 0).toBe(true);
+    // On without touching any setting.
+    await expect.poll(() => redness(page, 'Hub')).toBeGreaterThan(40);
+    // Polled: the colours fade in. All start together, so the rest is settled after this.
+    await expect.poll(() => rgbOf(page, 'Cell')).toEqual([0, 0, 255]); // not mixed with Hub's
     expect(await redness(page, 'Hub')).toBeGreaterThan(await redness(page, 'Near'));
     expect(await redness(page, 'Near')).toBeGreaterThan(await redness(page, 'Far'));
-    expect(await rgbOf(page, 'Lone')).toEqual(before); // nothing reaches it
-    // Only the big dot is drawn to stand out (ring and glow).
-    await expect(page.locator('.km-node--hub')).toHaveCount(1);
-    await expect(
-      page.locator('.react-flow__node', { hasText: 'Hub' }).locator('.km-node'),
-    ).toHaveClass(/km-node--hub/);
+    const sliced = (title: string) =>
+      page.locator('.react-flow__node', { hasText: title }).locator('.km-node');
+    await expect(sliced('Both')).toHaveCSS('background-image', /conic-gradient/);
+    await expect(sliced('Cell')).not.toHaveCSS('background-image', /conic-gradient/);
+    const grey = await rgbOf(page, 'Lone'); // nothing reaches it
+    expect(Math.max(...grey) - Math.min(...grey)).toBeLessThan(40);
 
-    // Ranked by EXP instead (needs the per-node EXP): Hub is still the only tagged dot.
-    await colours.getByRole('combobox', { name: 'Biggest dots by' }).selectOption('Most EXP');
-    await expect.poll(() => redness(page, 'Hub')).toBeGreaterThan(100);
-
+    await page.getByRole('button', { name: 'Graph Settings' }).click();
+    const panel = page.getByRole('region', { name: 'Graph settings', exact: true });
+    const colours = panel.getByRole('region', { name: 'Tag colours' });
     await colours.getByRole('checkbox', { name: 'Colour dots by their tags' }).uncheck();
-    await expect.poll(() => rgbOf(page, 'Hub')).toEqual(before);
+    await expect.poll(() => rgbOf(page, 'Hub')).toEqual(grey);
+    await expect(sliced('Both')).not.toHaveCSS('background-image', /conic-gradient/);
+    await expect(colours.getByRole('slider').first()).toBeDisabled();
   });
 
-  test('says why nothing changes when no top-level tag has a colour', async ({
+  test('a sliced dot: on the local graph, shaded or flat, and one colour while hovered', async ({
     page,
     api,
     isMobile,
   }) => {
-    test.skip(isMobile, 'Uses the settings panel beside the canvas.');
-    const root = await api.createTag('Plain');
-    await api.createTag('Kid', root.id, '#ff0000'); // a nested tag's own colour doesn't count
+    test.skip(isMobile, 'Hovering and the settings panel: desktop.');
+    const red = await api.createTag('Red', null, '#ff0000');
+    const blue = await api.createTag('Blue', null, '#0000ff');
+    const both = await api.createNode({
+      title: 'Both',
+      position: { x: 0, y: 0 },
+      tagIds: [red.id, blue.id],
+    });
+    const other = await api.createNode({ title: 'Other', position: { x: 300, y: 0 } });
+    await api.createEdge(both.id, other.id, 'HAS');
+    const dot = page.locator('.react-flow__node', { hasText: 'Both' }).locator('.km-node');
+    const slices = /conic-gradient/;
+
     await page.goto('/');
+    await expect(dot).toHaveCSS('background-image', slices); // shaded (the default here)
+    await dot.hover();
+    await expect(dot).not.toHaveCSS('background-image', slices);
     await page.getByRole('button', { name: 'Graph Settings' }).click();
-    await page.getByRole('checkbox', { name: 'Colour dots by their tags' }).check();
-    await expect(page.getByRole('note')).toContainText('No top-level tag has a colour yet');
+    await expect(dot).toHaveCSS('background-image', slices);
+    await page.getByRole('checkbox', { name: /3D shading/ }).uncheck();
+    await expect(dot).toHaveCSS('background-image', /^conic-gradient/);
+
+    await page.goto(`/nodes/${other.id}`);
+    const local = page.getByRole('region', { name: 'Local graph' });
+    await expect(
+      local.locator('.react-flow__node', { hasText: 'Both' }).locator('.km-node'),
+    ).toHaveCSS('background-image', slices);
   });
 
-  test('only a top-level tag has its own colour picker', async ({ page, api }) => {
+  test('says why every dot is grey when no tag has a colour', async ({ page, api, isMobile }) => {
+    test.skip(isMobile, 'Uses the settings panel beside the canvas.');
+    await api.createTag('Plain');
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Graph Settings' }).click();
+    await expect(page.getByRole('note')).toContainText('No tag has a colour yet');
+  });
+
+  test('a nested tag can pick its own colour and go back to its parent', async ({ page, api }) => {
     const science = await api.createTag('Science', null, '#ff0000');
     await api.createTag('Physics', science.id);
     await page.goto('/tags');
+    const edit = page.getByRole('button', { name: 'Edit tag Physics' });
+    const form = page.getByRole('form', { name: 'Edit Physics' });
+    const dot = page.getByTestId('tag-row-Physics').locator('.color-dot');
 
-    await page.getByRole('button', { name: 'Edit tag Physics' }).click();
-    const nested = page.getByRole('form', { name: 'Edit Physics' });
-    await expect(nested.getByText('Colour comes from the parent tag')).toBeVisible();
-    await expect(nested.getByLabel('Tag colour')).toHaveCount(0);
-    await nested.getByRole('button', { name: 'Cancel' }).click();
+    await edit.click();
+    await expect(form.getByText('Colour comes from the parent tag')).toBeVisible();
+    await form.getByLabel('Tag colour').fill('#0000ff');
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(dot).toHaveCSS('background-color', 'rgb(0, 0, 255)');
 
-    await page.getByRole('button', { name: 'Edit tag Science' }).click();
-    await expect(
-      page.getByRole('form', { name: 'Edit Science' }).getByLabel('Tag colour'),
-    ).toBeVisible();
+    await edit.click();
+    await form.getByRole('button', { name: 'Like its parent' }).click();
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(dot).not.toHaveCSS('background-color', 'rgb(0, 0, 255)');
   });
 });

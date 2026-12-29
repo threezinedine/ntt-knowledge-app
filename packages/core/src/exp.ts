@@ -6,7 +6,8 @@ import { idSchema } from './schemas/common.js';
  * from the nodes tagged with it or with any tag below it (each node counted
  * once per field). A node is worth a base amount plus a capped bonus for how
  * much it says, so writing more pays, but padding a note doesn't run away,
- * plus a capped bonus for its answered 5 Whys, more the deeper they dig.
+ * plus a capped bonus for its answered 5 Whys, more the deeper they dig, and
+ * one for the notes it is linked to.
  *
  * The numbers live in a server-side config file (see `levelConfigSchema`):
  * whoever runs the server tunes them; the app has no API to change them.
@@ -32,6 +33,10 @@ export const levelConfigSchema = z.strictObject({
   expPerWhy: z.number().int().nonnegative().default(5),
   /** ...up to this much per node, all its sessions together. */
   maxWhysExpPerNode: z.number().int().nonnegative().default(200),
+  /** EXP for each other note it is linked to, either direction (two links to one note count once). */
+  expPerLink: z.number().int().nonnegative().default(5),
+  /** ...up to this much per node. */
+  maxLinksExpPerNode: z.number().int().nonnegative().default(50),
   /**
    * Total EXP needed to reach level 2, 3, ... (strictly increasing). Level 1
    * starts at 0; the last entry reaches the top level.
@@ -44,6 +49,11 @@ export const levelConfigSchema = z.strictObject({
     })
     .default([...DEFAULT_LEVEL_THRESHOLDS]),
 });
+/**
+ * How a device reads the table its hub sent: keys it doesn't know (a newer hub)
+ * are left out, so they don't cost it the rest. The hub's own file stays strict.
+ */
+export const receivedLevelConfigSchema = levelConfigSchema.strip();
 export type LevelConfigInput = z.input<typeof levelConfigSchema>;
 export type LevelConfig = z.output<typeof levelConfigSchema>;
 
@@ -73,12 +83,19 @@ export function whysExp(depths: readonly number[], config: LevelConfig): number 
   return total;
 }
 
-/** What one node is worth to each of its fields: content EXP plus 5 Whys EXP. */
+/** A node's EXP for being linked to `linked` other notes, capped per node. */
+export function linksExp(linked: number, config: LevelConfig): number {
+  return Math.min(config.maxLinksExpPerNode, linked * config.expPerLink);
+}
+
+/** What one node is worth to each of its fields: content, 5 Whys and links EXP. */
 export function nodeTotalExp(
-  node: Pick<ExpNode, 'words' | 'whyDepths'>,
+  node: Pick<ExpNode, 'words' | 'whyDepths' | 'linked'>,
   config: LevelConfig,
 ): number {
-  return nodeExp(node.words, config) + whysExp(node.whyDepths, config);
+  return (
+    nodeExp(node.words, config) + whysExp(node.whyDepths, config) + linksExp(node.linked, config)
+  );
 }
 
 export interface LevelProgress {
@@ -110,6 +127,8 @@ export interface ExpNode {
   tagIds: readonly string[];
   /** Depth of every answered why in the node's sessions (`answeredWhyDepths`). */
   whyDepths: readonly number[];
+  /** How many other live nodes it has a link with. */
+  linked: number;
 }
 
 /**

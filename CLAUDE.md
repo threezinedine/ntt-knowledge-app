@@ -6,7 +6,8 @@ JSON props). One shared **tag tree** attaches many-to-many to nodes (`node_tags`
 tombstoned like everything else). Each tag is a **field** of knowledge with EXP and a
 level, derived on read from the nodes tagged with it or a descendant
 (`packages/core/src/exp.ts`, `GET /api/exp`). A node's EXP = base + capped word bonus +
-capped 5 Whys bonus (answered whys only, doubling per depth level: the user's choice).
+capped 5 Whys bonus (answered whys only, doubling per depth level: the user's choice) +
+capped link bonus (each distinct linked note, both ends earn; no self-loops, no wikilinks).
 The level table is a JSON file on the hub (`KM_LEVEL_CONFIG`, default
 `level-config.json` next to the DB): the operator edits it and restarts; devices fetch
 it (`GET /api/hub/config`) at connect and pull. No UI to change it. Tasks were removed
@@ -82,8 +83,10 @@ asked for it): titles **and text**, every word must occur, title matches first, 
 last edit, with a quote from the text. Letters typed plain find marked ones ("duong" →
 "đường"); marks that are typed must be there, the text may have more (so a word matches
 while it is typed), a tone on either vowel of a pair (hòa = hoà). Matched in JS, not SQL: LIKE only folds ASCII.
-The graph's tag colours (graph settings) are experimental: only top-level tags pick a
-colour, nested tags get paler shades, big dots stand out.
+The graph's tag colours (graph settings `colorByTag`, default on; the user's choice): a dot
+shows its **own** tags' colours, one slice each; only dots without a coloured tag take a paler
+blend from their neighbours. Any tag may pick a colour; without one it gets a shade of its
+parent's (siblings spread wide in hue, to tell dots apart).
 
 Architecture and sync (the user's design, don't re-ask): like git + GitHub. **One
 server, the hub** (reached over the owner's Tailscale network) hosts the web app and keeps numbered **versions of the

@@ -9,7 +9,7 @@ export interface TagIndex {
   /** Depth-first, for pickers and palettes. */
   flat: TagTreeNode[];
   byId: ReadonlyMap<string, TagTreeNode>;
-  /** Tag id → its colour: a root's own, a shade of it below (null = uncoloured). */
+  /** Tag id → its colour: its own, else a shade of its parent's (null = uncoloured). */
   colors: ReadonlyMap<string, string | null>;
   isPending: boolean;
   error: Error | null;

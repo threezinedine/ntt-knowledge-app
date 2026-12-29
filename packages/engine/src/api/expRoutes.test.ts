@@ -17,6 +17,8 @@ beforeEach(async () => {
       maxContentExpPerNode: 3,
       expPerWhy: 1,
       maxWhysExpPerNode: 10,
+      expPerLink: 2,
+      maxLinksExpPerNode: 5,
       levelThresholds: [20, 40],
     }),
   });
@@ -116,6 +118,32 @@ describe('GET /api/exp', () => {
       whys: [q('a', '   ', [q('b', 'now answered')])],
     });
     expect(of(await exp(), cpu.id)?.exp).toBe(10 + 2);
+  });
+
+  it('adds EXP for each other note it is linked to, once each, capped', async () => {
+    const cpu = await tag('CPU');
+    const gpu = await tag('GPU');
+    const a = await node('A', [cpu.id]);
+    const b = await node('B', [gpu.id]);
+    const link = async (from: string, to: string, name: string) =>
+      (await t.request<{ id: string }>('POST', '/api/edges', { fromId: from, toId: to, name }))
+        .body;
+    const first = await link(a.id, b.id, 'USES');
+    // Both ends earn (2 each here).
+    expect(of(await exp(), cpu.id)?.exp).toBe(10 + 2);
+    expect(of(await exp(), gpu.id)?.exp).toBe(10 + 2);
+    // A second link to the same note, or one to itself, adds nothing.
+    await link(b.id, a.id, 'HELPS');
+    await link(a.id, a.id, 'SELF');
+    expect(of(await exp(), cpu.id)?.exp).toBe(10 + 2);
+    // Capped at 5.
+    const others = [await node('C', []), await node('D', [])];
+    for (const other of others) await link(a.id, other.id, 'USES');
+    expect(of(await exp(), cpu.id)?.exp).toBe(10 + 5);
+    for (const other of others) await t.request('DELETE', `/api/nodes/${other.id}`);
+    expect(of(await exp(), cpu.id)?.exp).toBe(10 + 2);
+    await t.request('DELETE', `/api/edges/${first.id}`); // the other one still joins them
+    expect(of(await exp(), gpu.id)?.exp).toBe(10 + 2);
   });
 
   it('has no way to change the level table', async () => {

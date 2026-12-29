@@ -964,7 +964,6 @@ button.small {
   color: var(--muted);
 }
 .graph-settings-slider,
-.graph-settings-choice,
 .graph-settings-switch {
   display: flex;
   flex-direction: column;
@@ -1163,6 +1162,7 @@ button.subtle.panel-toggle {
   position: relative;
   border-radius: 50%;
   background-color: var(--node-color);
+  background-image: var(--node-slices, none);
   box-shadow: var(--node-ring), var(--node-glow), var(--node-shadow);
   transition:
     opacity var(--dur-fast) var(--ease-out),
@@ -1174,17 +1174,11 @@ button.subtle.panel-toggle {
   --node-shadow: 0 calc(var(--r, 8px) * 0.12) calc(var(--r, 8px) * 0.35) rgb(0 0 0 / 50%);
   background-image:
     radial-gradient(circle at 34% 28%, rgb(255 255 255 / 55%), rgb(255 255 255 / 0%) 46%),
-    radial-gradient(circle at 50% 50%, rgb(0 0 0 / 0%) 52%, rgb(0 0 0 / 38%) 100%);
-}
-.km-node--hub {
-  /* A big dot of the tag colours: a ring and a glow in its own colour. */
-  --node-ring: 0 0 0 3px var(--graph-bg), 0 0 0 6px var(--node-color);
-  --node-glow: 0 0 26px 6px var(--node-color);
-}
-.km-node--hub .km-node-label {
-  font-weight: 700;
+    radial-gradient(circle at 50% 50%, rgb(0 0 0 / 0%) 52%, rgb(0 0 0 / 38%) 100%),
+    var(--node-slices, none);
 }
 .km-node--active {
+  --node-slices: none !important; /* over the inline style: hovered is one colour */
   background-color: var(--graph-accent);
   --node-glow: 0 0 0 4px rgb(139 108 246 / 25%), 0 0 18px 2px rgb(139 108 246 / 55%);
 }

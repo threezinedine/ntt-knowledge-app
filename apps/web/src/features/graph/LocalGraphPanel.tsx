@@ -10,7 +10,7 @@ import {
 } from '@xyflow/react';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
-import { useLocalGraph, useWikilinks } from '../../api/queries';
+import { useGraph, useLocalGraph, useWikilinks } from '../../api/queries';
 import { readJson, writeJson } from '../../commands/storage';
 import { isCoarsePointer } from '../../hooks/pointer';
 import { useI18n } from '../../i18n/context';
@@ -24,6 +24,7 @@ import {
   type KmFlowNode,
   type KmNodeData,
 } from './flowMapping';
+import { useTagColoring } from './useTagColoring';
 import { useForceLayout } from './forceLayout';
 import { shadingOn, useGraphSettings } from './graphSettings';
 import { WikilinkEdge } from './WikilinkEdge';
@@ -104,6 +105,7 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
   const { t, errorText } = useI18n();
   const local = useLocalGraph(nodeId, depth);
   const settings = useGraphSettings();
+  const tagColoring = useTagColoring(useGraph().data, settings); // as on the big graph
   const wikilinks = useWikilinks(settings.showWikilinks);
   const navigate = useNavigate();
   const flow = useReactFlow<KmFlowNode, KmFlowEdge>();
@@ -130,13 +132,13 @@ function LocalGraphCanvas({ nodeId, depth }: { nodeId: string; depth: number }) 
     // this view shows (links inside the local graph), as the dot sizes are.
     const ariaLabelOf = (d: KmNodeData) => t('graph.nodeLabel', { title: d.label, count: d.links });
     setNodes((prev) =>
-      toFlowNodes(summaries, graphEdges, prev, sizes, true, undefined, ariaLabelOf).map((n) => ({
+      toFlowNodes(summaries, graphEdges, prev, sizes, true, tagColoring, ariaLabelOf).map((n) => ({
         ...n,
         selected: n.id === nodeId, // the node being edited stands out
       })),
     );
     setEdges((prev) => toFlowEdges(graphEdges, prev));
-  }, [local.data, nodeId, sizes, setNodes, setEdges, t]);
+  }, [local.data, nodeId, sizes, tagColoring, setNodes, setEdges, t]);
 
   const wikiEdges = useMemo(
     () =>

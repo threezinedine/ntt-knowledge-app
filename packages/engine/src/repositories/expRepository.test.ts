@@ -43,7 +43,7 @@ describe('5 Whys inputs', () => {
         { id: crypto.randomUUID(), question: 'Q', answer: 'A', takeaway: '', children: [] },
       ]),
     );
-    expect(repos.exp.inputs().nodes).toEqual([{ words: 0, tagIds: [], whyDepths: [1] }]);
+    expect(repos.exp.inputs().nodes).toEqual([{ words: 0, tagIds: [], whyDepths: [1], linked: 0 }]);
   });
 });
 

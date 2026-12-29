@@ -154,9 +154,12 @@ the database (`/data/level-config.json` in Docker), edit it and restart.
 | `maxContentExpPerNode` | 50                     | ...up to this much per node                                                          |
 | `expPerWhy`            | 5                      | EXP for an answered top-level 5 Whys question; each level deeper earns twice as much |
 | `maxWhysExpPerNode`    | 200                    | Cap on 5 Whys EXP per node, all sessions together                                    |
+| `expPerLink`           | 5                      | EXP for each other note it is linked to (both ends earn it; counted once per pair)   |
+| `maxLinksExpPerNode`   | 50                     | Cap on link EXP per node                                                             |
 | `levelThresholds`      | 50, 150, 300, 500, ... | Total EXP needed for level 2, 3, ... (strictly increasing)                           |
 
-Missing keys use the defaults. A broken file stops the server with a message that says
+Missing keys use the defaults. An app built before the two link keys existed can't read the
+table of a newer hub and counts with the defaults: rebuild the APK after updating the hub. A broken file stops the server with a message that says
 what is wrong.
 
 ## The hub

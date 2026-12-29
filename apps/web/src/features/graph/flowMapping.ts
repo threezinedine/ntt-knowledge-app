@@ -10,7 +10,7 @@ import {
   type EdgeLane,
   type RadiusSizes,
 } from './graphGeometry';
-import type { TagColoringResult } from './tagColoring';
+import { slices, type TagColoringResult } from './tagColoring';
 
 export interface KmNodeData extends Record<string, unknown> {
   label: string;
@@ -18,8 +18,8 @@ export interface KmNodeData extends Record<string, unknown> {
   /** How many links touch it (a self-loop counts twice), for its accessible name. */
   links: number;
   color: string;
-  /** A big dot of the tag colours: drawn so it stands out. */
-  hub?: boolean;
+  /** Its tags' colours as slices (a CSS image), when it has several. */
+  slices?: string;
 }
 
 export type KmFlowNode = FlowNode<KmNodeData, 'circle'>;
@@ -118,12 +118,14 @@ export function toFlowNodes(
     // A refetch landing mid-drag must not yank the node back to its old spot.
     const dragging = prev?.dragging === true;
     const stay = prev !== undefined && (dragging || keepPositions);
+    const colors = tagColors?.get(node.id) ?? [];
+    const sliced = slices(colors);
     const data: KmNodeData = {
       label: displayTitle(node),
       radius: radiusForDegree(degree.get(node.id) ?? 0, range, sizes),
       links: degree.get(node.id) ?? 0,
-      color: tagColors?.colors.get(node.id) ?? DEFAULT_NODE_COLOR,
-      hub: tagColors?.hubs.has(node.id) ?? false,
+      color: colors[0] ?? DEFAULT_NODE_COLOR,
+      ...(sliced === null ? {} : { slices: sliced }),
     };
     return {
       id: node.id,

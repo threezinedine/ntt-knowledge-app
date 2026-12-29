@@ -26,6 +26,26 @@ test.describe('fields and levels', () => {
     );
   });
 
+  test('linking two notes earns EXP at once, and removing the link takes it back', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(
+      isMobile,
+      'Fields beside the editor: the desktop layout (a phone has them on a tab).',
+    );
+    const tag = await api.createTag('Embedded');
+    const node = await api.createNode({ title: 'GPIO', tagIds: [tag.id] });
+    const other = await api.createNode({ title: 'Pin' });
+    await api.createEdge(node.id, other.id, 'USES');
+    await page.goto(`/nodes/${node.id}`);
+    const row = fields(page).getByTestId('field-Embedded');
+    await expect(row).toContainText('15/50');
+    await page.getByRole('button', { name: /^(Delete|Remove) .*USES/i }).click();
+    await expect(row).toContainText('10/50');
+  });
+
   test('tagging a node in the editor levels the field up', async ({ page, api, isMobile }) => {
     test.skip(
       isMobile,

@@ -121,10 +121,10 @@ The home screen shows all notes as dots on a 2D canvas.
   pushes nearby dots aside, and they settle back once you move on.
 - **Size shows connections.** The best-linked note gets the biggest dot and the
   least-linked the smallest, so hubs stand out even in a small graph.
-- **Dots are grey, or coloured by tags** (an experiment, off by default, in the graph
-  settings): the biggest dots (most links, or most EXP; you choose how many) take the mix
-  of their tags' colours, and that colour spreads to the linked notes, fading with each step.
-  Where two colours meet they blend, the nearer one counting more.
+- **Dots are coloured by their tags.** A note with several tags shows a slice of each
+  colour. A note without a coloured tag takes a paler blend from the notes it is linked to,
+  fading with each step; if nothing reaches it, it stays grey. You can turn the colours off
+  in the graph settings.
 - **Dots look round**: each is shaded like a small lit ball with a soft shadow, on a
   dotted floor that darkens toward the edges. Turn _3D shading_ off in the graph
   settings for flat dots. It starts off on touch screens, and on graphs of more than
@@ -154,8 +154,8 @@ The home screen shows all notes as dots on a 2D canvas.
 
 One tag tree is shared by all notes, and a note can have any number of tags.
 
-- **Tags page**: create tags, nest them by drag and drop, rename them, give a top-level
-  tag a colour (the tags below it get shades of it), and move them to the top level.
+- **Tags page**: create tags, nest them by drag and drop, rename them, give any tag a
+  colour (tags below it without their own get shades of it), and move them to the top level.
 - On a note, add tags by dragging them from the tag palette, from the _+ tag_ picker, or
   with `Alt+G`.
 
@@ -164,7 +164,9 @@ fields with a progress bar; parents include everything under them.
 
 - A note adds EXP to each of its tags and their parent tags: a base amount, plus a
   bonus for longer content (capped, so padding doesn't pay), plus a bonus for its
-  answered 5 Whys questions.
+  answered 5 Whys questions, plus a bonus for each other note it is linked to (capped).
+  Both ends of a link earn it; two links between the same notes count once, and
+  `[[wikilinks]]` in the text don't count.
 - Deeper 5 Whys answers are worth more: each level down earns twice the one above.
 - Reaching a new level shows a short celebration.
 - The numbers (EXP per note, bonuses, level thresholds) are set on the hub and handed to

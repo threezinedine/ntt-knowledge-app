@@ -4,7 +4,7 @@ import { useCreateTag, useDeleteTag, useUpdateTag } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
 import { tooltip, useCommandTooltip, type TooltipProps } from '../../commands/useCommandTooltip';
 import { useI18n } from '../../i18n/context';
-import { DEFAULT_TAG_COLOR } from './colors';
+import { DEFAULT_TAG_COLOR, resolveTagColors } from './colors';
 import { tagDragSource, useTagDropTarget } from './dnd';
 import { useTagColor, useTagIndex } from './useTagIndex';
 
@@ -298,6 +298,11 @@ function EditTagForm(props: { tag: Tag; all: Tag[]; onDone: () => void }) {
   const updateTag = useUpdateTag();
   const { t, errorText } = useI18n();
   const valid = tagNameSchema.safeParse(name).success;
+  // What it looks like without a colour of its own.
+  const inherited =
+    resolveTagColors(
+      all.map((x) => (x.id === tag.id ? { ...x, color: null, parentId: parentId || null } : x)),
+    ).get(tag.id) ?? DEFAULT_TAG_COLOR;
   // Nested = under a tag that exists (an orphan counts as top level, as in the colours).
   const nested = parentId !== '' && index.byId.has(parentId);
 
@@ -311,11 +316,7 @@ function EditTagForm(props: { tag: Tag; all: Tag[]; onDone: () => void }) {
     e.preventDefault();
     if (!valid) return;
     updateTag.mutate(
-      // Only a top-level tag's own colour counts; a nested one keeps what it had.
-      {
-        id: tag.id,
-        patch: { name, color: nested ? undefined : color, parentId: parentId || null },
-      },
+      { id: tag.id, patch: { name, color, parentId: parentId || null } },
       { onSuccess: props.onDone },
     );
   };
@@ -337,30 +338,26 @@ function EditTagForm(props: { tag: Tag; all: Tag[]; onDone: () => void }) {
           setName(e.target.value);
         }}
       />
-      {nested ? (
-        <span className="muted small">{t('tags.colorFromParent')}</span>
+      <input
+        type="color"
+        aria-label={t('tags.color')}
+        value={color ?? inherited}
+        onChange={(e) => {
+          setColor(e.target.value);
+        }}
+      />
+      {color !== null ? (
+        <button
+          type="button"
+          className="subtle small"
+          onClick={() => {
+            setColor(null);
+          }}
+        >
+          {t(nested ? 'tags.likeParent' : 'tags.noColor')}
+        </button>
       ) : (
-        <>
-          <input
-            type="color"
-            aria-label={t('tags.color')}
-            value={color ?? DEFAULT_TAG_COLOR}
-            onChange={(e) => {
-              setColor(e.target.value);
-            }}
-          />
-          {color !== null && (
-            <button
-              type="button"
-              className="subtle small"
-              onClick={() => {
-                setColor(null);
-              }}
-            >
-              {t('tags.noColor')}
-            </button>
-          )}
-        </>
+        nested && <span className="muted small">{t('tags.colorFromParent')}</span>
       )}
       <select
         aria-label={t('tags.parent')}

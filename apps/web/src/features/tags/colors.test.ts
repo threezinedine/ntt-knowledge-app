@@ -75,20 +75,26 @@ describe('colour maths', () => {
 });
 
 describe('resolveTagColors', () => {
-  it('roots keep their colour, children get distinct shades of it', () => {
+  it('a tag keeps its own colour; without one it gets a shade of its parent', () => {
     const colors = resolveTagColors([
       tag('root', null, '#3366cc'),
-      tag('a', 'root', '#ff0000'), // its own colour is ignored
+      tag('a', 'root'),
       tag('b', 'root'),
       tag('a1', 'a'),
+      tag('c', 'root', '#ff0000'),
+      tag('c1', 'c'),
     ]);
     expect(colors.get('root')).toBe('#3366cc');
     const a = colors.get('a');
     const b = colors.get('b');
-    expect(a).toBe(childShade('#3366cc', 0, 2));
-    expect(b).toBe(childShade('#3366cc', 1, 2));
+    expect(a).toBe(childShade('#3366cc', 0, 3));
+    expect(b).toBe(childShade('#3366cc', 1, 3));
     expect(a).not.toBe(b);
-    expect(a).not.toBe('#ff0000');
+    expect(colors.get('c')).toBe('#ff0000');
+    expect(colors.get('c1')).toBe(childShade('#ff0000', 0, 1));
+    // Its own colour counts under an uncoloured parent too.
+    const plain = resolveTagColors([tag('r', null), tag('k', 'r', '#00ff00'), tag('l', 'r')]);
+    expect([...plain.values()]).toEqual([null, '#00ff00', null]);
     expect(colors.get('a1')).toBe(childShade(a ?? '', 0, 1));
   });
 
@@ -123,8 +129,8 @@ describe('resolveTagColors', () => {
     expect(new Set([colors.get('a'), colors.get('b'), colors.get('c')]).size).toBe(3);
   });
 
-  it('an uncoloured root leaves its whole subtree uncoloured', () => {
-    const colors = resolveTagColors([tag('root', null), tag('kid', 'root', '#ff0000')]);
+  it('an uncoloured root passes no colour down', () => {
+    const colors = resolveTagColors([tag('root', null), tag('kid', 'root')]);
     expect(colors.get('root')).toBeNull();
     expect(colors.get('kid')).toBeNull();
   });

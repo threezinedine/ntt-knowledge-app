@@ -26,12 +26,13 @@ export function CircleNode({ id, data, selected }: NodeProps<KmFlowNode>) {
     width: size,
     height: size,
     '--node-color': data.color,
+    '--node-slices': data.slices ?? 'none',
     '--r': `${String(data.radius)}px`,
   } as CSSProperties;
 
   return (
     <div
-      className={`km-node km-node--${state}${data.hub === true ? ' km-node--hub' : ''}${selected ? ' is-selected' : ''}`}
+      className={`km-node km-node--${state}${selected ? ' is-selected' : ''}`}
       style={style}
       title={data.label}
     >

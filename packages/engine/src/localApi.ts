@@ -6,7 +6,7 @@ import {
   DEFAULT_LEVEL_CONFIG,
   expSnapshot,
   idSchema,
-  levelConfigSchema,
+  receivedLevelConfigSchema,
   localGraphQuerySchema,
   nodeListQuerySchema,
   nodePositionsInputSchema,
@@ -104,7 +104,7 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
   const levelConfig = (): LevelConfig => {
     const raw = repos.settings.get('levelConfig');
     if (raw === undefined) return DEFAULT_LEVEL_CONFIG;
-    const parsed = levelConfigSchema.safeParse(JSON.parse(raw));
+    const parsed = receivedLevelConfigSchema.safeParse(JSON.parse(raw));
     return parsed.success ? parsed.data : DEFAULT_LEVEL_CONFIG;
   };
 
