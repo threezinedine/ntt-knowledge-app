@@ -209,12 +209,11 @@ Or build an APK without opening Android Studio (Linux, macOS and Windows), then 
 the phone:
 
 ```sh
-npm run mobile:apk      # → apps/mobile/dist/Knowledge-Manager-1.0.apk
+npm run mobile:apk      # → apps/mobile/dist/knowledge-manager.apk
 ```
 
 It finds the SDK and JDK where Android Studio puts them; set `ANDROID_HOME` and
-`JAVA_HOME` if yours are elsewhere. The version in the name is `versionName` in
-`apps/mobile/android/app/build.gradle`. The APK is signed with this computer's debug key: an
+`JAVA_HOME` if yours are elsewhere. The APK is signed with this computer's debug key: an
 app built on another computer must be uninstalled first.
 
 The Gradle wrapper is pinned to 9.1.0 so it runs on Android Studio's bundled JDK.
