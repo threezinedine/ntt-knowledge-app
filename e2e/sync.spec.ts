@@ -161,8 +161,23 @@ test.describe('sync with a hub', () => {
     await page.keyboard.press('Alt+U');
     await expect(page.locator('.toast', { hasText: 'Up to date' })).toBeVisible();
 
+    // The title bar has the same as a button, its key shown, on every page.
+    await page.keyboard.press('Alt+1');
+    const push = page.getByRole('banner').getByRole('button', { name: 'Push', exact: true });
+    await expect(push).toHaveText(/Push\s*Alt\+U/);
+    await page.goBack();
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' and more');
+    await expect(push).toHaveClass(/push-button-changes/);
+    await push.click();
+    await expect(page.locator('.toast', { hasText: 'Pushed' })).toBeVisible();
+    await expect(push).not.toHaveClass(/push-button-changes/);
+    await expect(syncDialog(page)).toHaveCount(0);
+
     // This page hasn't noticed the laptop's version: the hub refuses, and it asks.
     await otherDevicePushes(page.request, 'From the laptop');
+    await page.locator('.cm-content').click();
     await page.keyboard.type('!');
     await page.keyboard.press('Alt+U');
     await expect(

@@ -31,7 +31,7 @@ import { ReviewPage, useReviewCount } from './features/review/ReviewPage';
 import { isNativeApp, useReadOnly } from './features/readOnly';
 import { useI18n } from './i18n/context';
 import { SettingsCommands } from './settings/SettingsTransfer';
-import { SyncHost, SyncIndicator, useCanSync } from './features/sync/SyncHost';
+import { PushButton, SyncHost, SyncIndicator, useCanSync } from './features/sync/SyncHost';
 import { LanguagePicker } from './i18n/LanguagePicker';
 import { useSyncPendingWikilinks, useSyncStatus } from './api/queries';
 import { ServerPage } from './features/sync/ServerPage';
@@ -131,6 +131,7 @@ export function App() {
           <span className="command-center-text">{t('cmd.showCommands')}</span>
         </button>
         <div className="header-end">
+          {canSync && <PushButton />}
           {canSync && <SyncIndicator />}
           <LanguagePicker />
         </div>

@@ -2,7 +2,10 @@ import { hubIsNewer, type SyncState } from '@km/core';
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { PULLED_NOTE_KEY, RESTORED_NOTE_KEY, useSyncPush, useSyncStatus } from '../../api/queries';
-import { useCommandHandler } from '../../commands/registry';
+import { Keys } from '../../commands/Keys';
+import { useBindings } from '../../commands/keybindingStore';
+import { runCommand, useCommandHandler } from '../../commands/registry';
+import { useCommandTooltip } from '../../commands/useCommandTooltip';
 import { SyncIcon } from '../../components/icons';
 import { showToast } from '../../components/toast';
 import { useNarrowScreen } from '../../hooks/narrowScreen';
@@ -70,6 +73,33 @@ export function SyncIndicator() {
               ? `${version === null ? '' : `v${String(version)} `}${SHORT[state]}`
               : t(`sync.short.${state}`)}
       </span>
+    </button>
+  );
+}
+
+/**
+ * Push, in the title bar with its key beside it, on every page (wide screens,
+ * once a hub is connected). Stands out while there is something to push.
+ */
+export function PushButton() {
+  const { t } = useI18n();
+  const status = useSyncStatus();
+  const narrow = useNarrowScreen();
+  const binding = useBindings().get('km.sync.push')?.[0];
+  const tip = useCommandTooltip('km.sync.push');
+  if (narrow || isNativeApp() || !status.data?.connected) return null;
+  return (
+    <button
+      type="button"
+      className={`push-button${status.data.localChanged ? ' push-button-changes' : ''}`}
+      aria-label={t('sync.push')}
+      {...tip}
+      onClick={() => {
+        runCommand('km.sync.push');
+      }}
+    >
+      {t('sync.push')}
+      {binding && <Keys binding={binding} />}
     </button>
   );
 }

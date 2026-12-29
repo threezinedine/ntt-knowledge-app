@@ -275,7 +275,7 @@ your private Tailscale network; there is no sign-in.
 
 - The hub keeps **numbered versions** of the whole graph. Each version records which
   device pushed it and when, and has a hash that identifies its content exactly.
-- **Push** (`Alt+U`) sends this device's copy to the hub as the newest version. **Pull** replaces
+- **Push** (the title bar's button, or `Alt+U`) sends this device's copy to the hub as the newest version. **Pull** replaces
   this device's copy with the newest version.
 - Editing changes only this device's copy. Nobody else sees it until you push, and
   nothing reaches you until you pull.
