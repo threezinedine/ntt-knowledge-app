@@ -162,10 +162,9 @@ or setup step updates INSTALL.md.
   the only hand edit is `AndroidManifest.xml` (`usesCleartextTraffic`,
   `allowBackup=false`). Lint and Prettier ignore `apps/mobile/android`. Not in Docker.
   Gradle wrapper is pinned to **9.1.0** (Capacitor's 8.14.3 can't run on Android
-  Studio's bundled JDK 25); re-check it after `cap` upgrades. CLI build (PowerShell):
-  `$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"`,
-  `$env:ANDROID_HOME="$env:LOCALAPPDATA\Android\Sdk"`, then in `apps/mobile/android`:
-  `.\gradlew.bat assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
+  Studio's bundled JDK 25); re-check it after `cap` upgrades. CLI build:
+  `npm run mobile:apk` (`apps/mobile/build-apk.ts`: sync, Gradle, copy) →
+  `apps/mobile/dist/Knowledge-Manager-<versionName>.apk`; finds the SDK and JDK itself.
 - `e2e/`: Playwright, desktop Chrome + Pixel 7 profile, against a hub on an in-memory
   DB. Every test gets a fresh browser context, so its local data starts empty. Test
   data goes through the page's own engine (`window.__kmEngine`, `Api` in fixtures.ts);
@@ -184,6 +183,7 @@ or setup step updates INSTALL.md.
 ```sh
 npm run dev         # hub :4317 + vite :5173 (proxy /api), localhost only
 npm run mobile:sync # builds the web app and copies it into the Android project
+npm run mobile:apk  # the APK, as apps/mobile/dist/Knowledge-Manager-<version>.apk
 npm run mobile:open # Android Studio (Run ▶); mobile:run deploys with the SDK on PATH
 npm run check       # typecheck + lint + prettier + unit/API tests (must pass before "done")
 npm run test:e2e    # builds web, starts a hub, runs Playwright

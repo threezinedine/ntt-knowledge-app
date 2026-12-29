@@ -205,14 +205,17 @@ npm run mobile:open     # opens Android Studio: press Run with the phone plugged
 npm run mobile:run      # or deploy directly, with the Android SDK on PATH
 ```
 
-Or build the APK from PowerShell without opening Android Studio, then copy
-`apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk` to the phone:
+Or build an APK without opening Android Studio (Linux, macOS and Windows), then copy it to
+the phone:
 
-```powershell
-$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-cd apps/mobile/android; .\gradlew.bat assembleDebug
+```sh
+npm run mobile:apk      # → apps/mobile/dist/Knowledge-Manager-1.0.apk
 ```
+
+It finds the SDK and JDK where Android Studio puts them; set `ANDROID_HOME` and
+`JAVA_HOME` if yours are elsewhere. The version in the name is `versionName` in
+`apps/mobile/android/app/build.gradle`. The APK is signed with this computer's debug key: an
+app built on another computer must be uninstalled first.
 
 The Gradle wrapper is pinned to 9.1.0 so it runs on Android Studio's bundled JDK.
 
@@ -231,14 +234,6 @@ To move to another hub from the phone:
 
 If the old hub is already gone, the phone sends the copy it has; edits a computer never
 pushed are not in it. The version history and `level-config.json` don't go along.
-
-On Linux, build the APK with:
-
-```sh
-npm run mobile:sync
-cd apps/mobile/android
-JAVA_HOME=/opt/android-studio/jbr ANDROID_HOME=~/Android/Sdk sh gradlew assembleDebug
-```
 
 ## Upgrading from a version with pairing codes
 

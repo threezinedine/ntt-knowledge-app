@@ -6,6 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "sync": "npm run build -w @km/web && cap sync android",
+    "apk": "npm run sync && node build-apk.ts",
     "open": "cap open android",
     "run": "cap run android"
   },
