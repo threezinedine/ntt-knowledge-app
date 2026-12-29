@@ -37,7 +37,7 @@
   "node.deleteConfirmButton": "Xác nhận xoá",
   "editor.title": "Tiêu đề",
   "editor.shortTitle": "Tên tắt",
-  "editor.shortTitlePlaceholder": "Tên tắt (không bắt buộc), ví dụ ISA",
+  "editor.shortTitlePlaceholder": "ví dụ ISA (không bắt buộc)",
   "editor.showShort": "Hiện tên tắt",
   "editor.content": "Nội dung",
   "editor.vim": "Vim",

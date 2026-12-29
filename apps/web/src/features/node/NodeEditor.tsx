@@ -1,5 +1,5 @@
 import { NODE_SHORT_TITLE_MAX, nodeTitleSchema, type GraphNode } from '@km/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useSyncWikilinks, useUpdateNode } from '../../api/queries';
 import { useCommandHandler } from '../../commands/registry';
@@ -131,6 +131,7 @@ export function NodeEditor({ node }: { node: GraphNode }) {
 
   // Not part of the draft: the graph's menu can change it while this page is open.
   const hasShort = draft.shortTitle.trim() !== '';
+  const shortId = useId();
   const toggling = useRef(false); // a second press would read the old value
   const toggleShort = () => {
     if (toggling.current) return;
@@ -199,9 +200,10 @@ export function NodeEditor({ node }: { node: GraphNode }) {
         </span>
       </div>
       <div className="short-title-row">
+        <label htmlFor={shortId}>{t('editor.shortTitle')}</label>
         <input
+          id={shortId}
           className="short-title-input"
-          aria-label={t('editor.shortTitle')}
           placeholder={t('editor.shortTitlePlaceholder')}
           maxLength={NODE_SHORT_TITLE_MAX}
           value={draft.shortTitle}

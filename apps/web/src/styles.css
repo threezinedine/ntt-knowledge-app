@@ -507,23 +507,22 @@ h4 {
 .title-input:hover {
   border-color: var(--border);
 }
-/* The note's short name, under its title: quiet until used. */
+/* The note's short name, under its title: a plain field, so it is seen to be one. */
 .short-title-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* In line with the title's text. */
+  padding-left: 7px;
+}
+.short-title-row label {
+  color: var(--muted);
+  white-space: nowrap;
 }
 .short-title-input {
-  width: 280px;
-  max-width: 100%;
+  width: 240px;
   min-width: 0;
-  padding: 3px 6px;
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.short-title-input:hover {
-  border-color: var(--border);
+  padding: 4px 8px;
 }
 .short-toggle {
   white-space: nowrap;

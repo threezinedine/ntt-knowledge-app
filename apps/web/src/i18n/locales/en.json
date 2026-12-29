@@ -37,7 +37,7 @@
   "node.deleteConfirmButton": "Confirm delete",
   "editor.title": "Title",
   "editor.shortTitle": "Short name",
-  "editor.shortTitlePlaceholder": "Short name (optional), e.g. ISA",
+  "editor.shortTitlePlaceholder": "e.g. ISA (optional)",
   "editor.showShort": "Show short name",
   "editor.content": "Content",
   "editor.vim": "Vim",
