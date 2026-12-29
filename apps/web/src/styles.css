@@ -2935,7 +2935,7 @@ kbd {
   font-weight: 400;
   white-space: nowrap;
 }
-/* Push and its key; in the accent colour while there are changes to push. */
+/* Push and its key: quiet (.subtle), a full button while there are changes to push. */
 .push-button {
   display: flex;
   align-items: center;
@@ -2948,10 +2948,6 @@ kbd {
 }
 .push-button kbd {
   font-size: 10px;
-}
-.push-button-changes {
-  color: var(--accent);
-  border-color: var(--accent);
 }
 .sync-indicator:hover {
   background: var(--surface-hover);

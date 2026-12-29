@@ -91,7 +91,7 @@ export function PushButton() {
   return (
     <button
       type="button"
-      className={`push-button${status.data.localChanged ? ' push-button-changes' : ''}`}
+      className={`push-button${status.data.localChanged ? ' push-button-changes' : ' subtle'}`}
       aria-label={t('sync.push')}
       {...tip}
       onClick={() => {
