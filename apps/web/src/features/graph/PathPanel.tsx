@@ -17,7 +17,8 @@ export function PathPanel({
   toId,
   path,
   titleOf,
-  focusOnMount,
+  asked,
+  claimFocus,
   onClose,
 }: {
   fromId: string;
@@ -25,8 +26,10 @@ export function PathPanel({
   /** Null: no chain of links joins the two. */
   path: readonly PathStep[] | null;
   titleOf: (id: string) => string;
-  /** Just asked for: focus comes here (so it is read out), and goes back on closing. */
-  focusOnMount: boolean;
+  /** Goes up each time a path is asked for. */
+  asked: number;
+  /** True once per request: focus comes here (so it is read out), and goes back on closing. */
+  claimFocus: () => boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -34,13 +37,15 @@ export function PathPanel({
   const ref = useRef<HTMLElement>(null);
   const returnTo = useRef<Element | null>(null);
   const takeFocus = useEffectEvent(() => {
-    if (!focusOnMount) return;
-    returnTo.current = document.activeElement;
+    if (!claimFocus()) return;
+    if (ref.current?.contains(document.activeElement) !== true) {
+      returnTo.current = document.activeElement;
+    }
     ref.current?.focus({ preventScroll: true });
   });
   useEffect(() => {
     takeFocus();
-  }, []);
+  }, [asked]);
   const closePath = () => {
     const had = ref.current?.contains(document.activeElement) === true;
     onClose();

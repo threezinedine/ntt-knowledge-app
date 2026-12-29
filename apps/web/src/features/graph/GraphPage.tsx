@@ -294,6 +294,7 @@ function GraphCanvas() {
   const fitTip = useCommandTooltip('km.graph.fitView', { always: true });
   // The shortest path between two notes, lit until it is closed. Worked out again when
   // the graph changes; gone while either end is (and back with an undo).
+  const narrow = useNarrowScreen();
   const [pathEnds, setPathEndsState] = useState(lastPath);
   const setPathEnds = (ends: PathEnds | null) => {
     lastPath = ends;
@@ -314,11 +315,10 @@ function GraphCanvas() {
     void flow
       .fitView({
         maxZoom: 1.5,
-        padding: pathPadding(
-          canvas?.clientWidth ?? 0,
-          canvas?.clientHeight ?? 0,
-          settingsPanel?.offsetWidth ?? 0,
-        ),
+        padding: pathPadding(canvas?.clientWidth ?? 0, canvas?.clientHeight ?? 0, {
+          covered: settingsPanel?.offsetWidth ?? 0,
+          narrow,
+        }),
         nodes: ids.map((id) => ({ id })),
         duration: 300,
       })
@@ -327,10 +327,12 @@ function GraphCanvas() {
       });
   };
   // Focus goes to the path when it is asked for, not when it is shown again on coming back.
-  const [pathAsked, setPathAsked] = useState(false);
+  const [pathAsked, setPathAsked] = useState(0);
+  const pathWantsFocus = useRef(false);
   const showPath = (from: string, to: string) => {
     setPathEnds({ from, to });
-    setPathAsked(true);
+    setPathAsked((n) => n + 1);
+    pathWantsFocus.current = true;
     const steps = shortestPath(graph.data?.edges ?? [], from, to);
     if (steps === null) return;
     takeView();
@@ -571,6 +573,7 @@ function GraphCanvas() {
   useEffect(() => {
     if (!revealReady) return;
     userMoved.current = true;
+    followPath.current = null; // this is what is looked at now
     followId.current = reveal;
     void flow.fitView({ nodes: [{ id: reveal }], maxZoom: 1.5, duration: 300 });
     setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === reveal })));
@@ -896,12 +899,16 @@ function GraphCanvas() {
                 {!readOnly && <NewNodeForm />}
                 {shownPath && (
                   <PathPanel
-                    key={`${shownPath.from}|${shownPath.to}`}
                     fromId={shownPath.from}
                     toId={shownPath.to}
                     path={shownPath.steps}
                     titleOf={(id) => names.get(id) ?? '?'}
-                    focusOnMount={pathAsked}
+                    asked={pathAsked}
+                    claimFocus={() => {
+                      const wanted = pathWantsFocus.current;
+                      pathWantsFocus.current = false;
+                      return wanted;
+                    }}
                     onClose={() => {
                       followPath.current = null;
                       setPathEnds(null);

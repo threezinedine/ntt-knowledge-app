@@ -127,6 +127,11 @@ export function ServerForm({
           onChange={(e) => {
             setHubUrl(e.target.value);
             setNeedsScheme(false);
+            // What was learned was about the address before this edit.
+            if (!busy) {
+              connect.reset();
+              probe.reset();
+            }
           }}
         />
         <button type="button" disabled={busy || hubUrl.trim() === ''} onClick={test}>

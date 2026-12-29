@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useExp } from '../../api/queries';
 import { CloseIcon } from '../../components/icons';
+import { modalDialogOpen } from '../../commands/dispatch';
 import { useI18n } from '../../i18n/context';
 import { tagColor, useTagIndex } from '../tags/useTagIndex';
 import { detectLevelUps, type LevelUp } from './levelUps';
@@ -53,7 +54,7 @@ export function LevelUpCelebration() {
   useEffect(() => {
     if (!shown) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || modalDialogOpen()) return;
       e.preventDefault(); // one Escape closes one thing
       close();
     };

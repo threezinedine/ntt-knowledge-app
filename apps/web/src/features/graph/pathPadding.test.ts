@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { pathPadding } from './pathPadding';
 
 /** Where a 600 × 120 path lands on a canvas of this size. */
-function fit(width: number, height: number, covered = 0) {
+function fit(width: number, height: number, covered = 0, narrow = width <= 512) {
   const bounds = { x: 0, y: 0, width: 600, height: 120 };
   const { x, y, zoom } = getViewportForBounds(
     bounds,
@@ -11,15 +11,20 @@ function fit(width: number, height: number, covered = 0) {
     height,
     0.1,
     1.5,
-    pathPadding(width, height, covered),
+    pathPadding(width, height, { covered, narrow }),
   );
   return { left: x, top: y, right: x + 600 * zoom, bottom: y + 120 * zoom, zoom };
 }
 
 describe('pathPadding', () => {
   it('beside the box on a wide canvas, clear of the settings panel', () => {
-    expect(fit(1500, 850).left).toBeGreaterThanOrEqual(430);
+    expect(fit(1500, 850).left).toBeGreaterThanOrEqual(450);
     expect(fit(1500, 850, 290).right).toBeLessThanOrEqual(1500 - 290);
+  });
+
+  it('below the box, taller there, on a canvas too narrow for both', () => {
+    expect(fit(716, 750).top).toBeGreaterThanOrEqual(400);
+    expect(fit(716, 700).top).toBeGreaterThanOrEqual(400);
   });
 
   it('below the box on a phone', () => {

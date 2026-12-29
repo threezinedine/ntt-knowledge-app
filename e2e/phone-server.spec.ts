@@ -258,5 +258,6 @@ test.describe('the phone’s Server tab', () => {
     await expect(card).toBeVisible();
     await page.getByLabel('Hub address').fill('http://127.0.0.1:99');
     await expect(card).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
   });
 });

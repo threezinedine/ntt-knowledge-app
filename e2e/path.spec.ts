@@ -80,6 +80,10 @@ test.describe('the path between two notes', () => {
     await dot(page, b.id).click({ modifiers: ['ControlOrMeta'] });
     await page.keyboard.press('Alt+P');
     await expect(panel(page)).toContainText('“Aaa” and “Bbb” are linked directly');
+    // Asked for again: focus comes back to it.
+    await page.getByRole('searchbox', { name: 'Search nodes' }).focus();
+    await page.keyboard.press('Alt+P');
+    await expect(panel(page)).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(panel(page)).toHaveCount(0);
     await expect(page.locator('.km-node--dim')).toHaveCount(0);
@@ -166,6 +170,36 @@ test.describe('the path between two notes', () => {
       expect(y).toBeGreaterThan(canvas.y);
       expect(y + height).toBeLessThan(canvas.y + canvas.height);
     }
+  });
+
+  test('a note revealed after asking for a path stays the one in view', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Right-click in the sidebar.');
+    await page.addInitScript(() => {
+      localStorage.setItem('km.graph.settings', JSON.stringify({ autoLayout: true }));
+    });
+    const { a, b, e } = await chain(api);
+    await page.goto('/');
+    await dot(page, a.id).click();
+    await dot(page, b.id).click({ modifiers: ['ControlOrMeta'] });
+    await page.keyboard.press('Alt+P');
+    await expect(panel(page)).toBeVisible();
+    await page
+      .getByRole('navigation', { name: 'Nodes' })
+      .getByRole('link', { name: 'Eee' })
+      .click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Reveal in Graph' }).click();
+    await expect(dot(page, e.id).locator('.km-node')).toHaveClass(/is-selected/);
+
+    await page.waitForTimeout(5_000); // the dots settle, which fits the view once
+    const canvas = await page.getByTestId('graph-canvas').boundingBox();
+    const box = await dot(page, e.id).locator('.km-node').boundingBox();
+    if (!canvas || !box) throw new Error('not drawn');
+    expect(Math.abs(box.x + box.width / 2 - (canvas.x + canvas.width / 2))).toBeLessThan(80);
+    expect(Math.abs(box.y + box.height / 2 - (canvas.y + canvas.height / 2))).toBeLessThan(80);
   });
 
   test('the phone app has none', async ({ page, api }) => {

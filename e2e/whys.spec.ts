@@ -141,6 +141,45 @@ test.describe('5 Whys', () => {
     await expect(d.getByText('No sessions yet.')).toBeVisible();
   });
 
+  test('a level-up while the dialog is open doesn’t take its Escape', async ({ page, api }) => {
+    const tag = await api.createTag('Hardware');
+    for (let i = 0; i < 3; i++) await api.createNode({ title: `N${i}`, tagIds: [tag.id] });
+    const node = await api.createNode({ title: 'Cache', tagIds: [tag.id] });
+    await page.request.post(`/api/nodes/${node.id}/whys`, {
+      data: { summary: 'First look', whys: [{ question: 'Why fast?', answer: '' }] },
+    });
+    await page.goto(`/nodes/${node.id}`);
+    await page.getByRole('button', { name: 'Open 5 Whys' }).click();
+    const d = dialog(page);
+    await d.getByRole('button', { name: /First look/ }).click();
+    // Three answers, deeper each time, are worth the last step to level 2.
+    const answer = (why: string, text: string) =>
+      d
+        .getByRole('group', { name: `Why ${why}`, exact: true })
+        .getByLabel('Answer')
+        .first()
+        .fill(text);
+    await answer('1', 'Close');
+    for (const [parent, child] of [
+      ['1', '1.1'],
+      ['1.1', '1.1.1'],
+    ] as const) {
+      await d
+        .getByRole('button', { name: `Add a deeper why under ${parent}`, exact: true })
+        .click();
+      await d
+        .getByRole('group', { name: `Why ${child}`, exact: true })
+        .getByLabel('Question')
+        .first()
+        .fill('Why?');
+      await answer(child, 'Because');
+    }
+    await d.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Level up!')).toBeAttached();
+    await page.keyboard.press('Escape');
+    await expect(d).toHaveCount(0);
+  });
+
   test('one press copies the full prompt: notes, links and every earlier session', async ({
     page,
     api,
