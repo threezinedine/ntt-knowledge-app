@@ -328,6 +328,13 @@ export const COMMANDS = [
     when: 'cmdWhen.graph',
   },
   {
+    id: 'km.graph.rearrange',
+    title: 'cmd.rearrange',
+    category: 'cmdCategory.graph',
+    keys: ['Shift+2'],
+    when: 'cmdWhen.graph',
+  },
+  {
     id: 'km.graph.zoomIn',
     title: 'cmd.zoomIn',
     category: 'cmdCategory.graph',

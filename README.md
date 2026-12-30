@@ -158,6 +158,9 @@ The home screen shows all notes as dots on a 2D canvas.
 - **The view is kept**: coming back to the graph (from a note, say) shows it zoomed and
   panned as you left it.
 - A minimap, zoom controls and _Fit to screen_ (`Shift+1`).
+- **Arrange anew** (`Shift+2`, or the button under the zoom controls): gathers the dots in
+  the middle and lets them spread out again, a little differently each time. Not in the
+  phone app, nor when arranging by hand.
 - **Graph settings** (gear button): dot sizes, shading, text size and strength of node and link
   names, line thickness, arrows on/off, wikilinks on/off (drawn as faint dashed lines:
   they don't pull dots together or change dot sizes, and none is drawn where a real link
@@ -286,6 +289,7 @@ or reset any binding, including two-step chords such as `Ctrl+K V`. Conflicts ar
 | Save now (also stops the browser's _Save page_) | `Ctrl+S`                                               |
 | Graph / Tags / Review / Statistics              | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`                  |
 | Fit graph, zoom in, zoom out                    | `Shift+1`, `=`, `-`                                    |
+| Arrange the graph anew                          | `Shift+2`                                              |
 | Find the path between two notes                 | `Alt+P`                                                |
 | Toggle sidebar                                  | `Ctrl+B`                                               |
 

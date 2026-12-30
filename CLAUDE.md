@@ -328,7 +328,8 @@ a `dependencies` entry of `@km/server`, `@km/core` or `@km/engine`, or the image
   **not saved in the graph** (a moving layout would always look like an unpushed change).
   The main graph remembers them per device (`layoutMemory.ts`, localStorage) and doesn't run
   the forces on opening while dots, links and forces are the same; otherwise most steps run
-  before the first draw (`warmUp`), as drawing each one made phones lag. With it
+  before the first draw (`warmUp`), as drawing each one made phones lag. "Arrange anew"
+  (`km.graph.rearrange`, `Shift+2`; the user asked for it) bursts them out again: not in the phone app. With it
   off, the old hand layout applies (saved positions, push-on-drag). e2e specs turn it
   off by default in the `page` fixture; `forces.spec.ts` turns it on.
 

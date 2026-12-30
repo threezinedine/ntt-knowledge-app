@@ -140,6 +140,95 @@ test.describe('auto layout (forces)', () => {
     expect(fromHub('Added')).toBeLessThan(fromHub('Leaf 0') * 1.3);
   });
 
+  test('Arrange Graph Anew: the dots gather, spread out again and are fitted', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'Keyboard; covered on desktop.');
+    await withAutoLayout(page);
+    const hub = await api.createNode({ title: 'Hub' });
+    for (let i = 0; i < 12; i++) {
+      const n = await api.createNode({ title: `Leaf ${i}` });
+      await api.createEdge(hub.id, n.id, 'has');
+    }
+    await page.goto('/');
+    await expect(page.locator('.react-flow__node')).toHaveCount(13);
+    await settled(page, 'Hub');
+    const memory = () => page.evaluate<string>(`localStorage.getItem('km.graph.layout')`);
+    // How far the dots reach in the graph, frame by frame from now on.
+    const watchSpread = () =>
+      page.evaluate(`
+        window.spreads = [];
+        window.watch = (window.watch ?? 0) + 1;
+        (function look(id) {
+          if (id !== window.watch) return;
+          const at = [...document.querySelectorAll('.react-flow__node')].map((el) =>
+            el.style.transform.match(/-?[\\d.]+/g).slice(0, 2).map(Number),
+          );
+          const xs = at.map((p) => p[0]);
+          window.spreads.push(Math.max(...xs) - Math.min(...xs));
+          requestAnimationFrame(() => look(id));
+        })(window.watch);
+      `);
+    const spreads = () => page.evaluate<number[]>('window.spreads');
+    const inView = async () => {
+      const canvas = await page.getByTestId('graph-canvas').boundingBox();
+      if (!canvas) throw new Error('no canvas');
+      for (const dot of await page.locator('.km-node').all()) {
+        const b = await dot.boundingBox();
+        if (!b) return false;
+        if (b.x < canvas.x || b.x + b.width > canvas.x + canvas.width) return false;
+        if (b.y < canvas.y || b.y + b.height > canvas.y + canvas.height) return false;
+      }
+      return true;
+    };
+    const before = await memory();
+    // Looking elsewhere, by hand: the graph comes back into view.
+    const canvas = await page.getByTestId('graph-canvas').boundingBox();
+    if (!canvas) throw new Error('no canvas');
+    await page.mouse.move(canvas.x + canvas.width - 300, canvas.y + 60);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + 100, canvas.y + 60, { steps: 5 });
+    await page.mouse.up();
+
+    await watchSpread();
+    await page.getByRole('button', { name: 'Arrange Graph Anew' }).click();
+    await expect.poll(memory, { timeout: 15_000 }).not.toBe(before); // settled, and remembered
+    const seen = await spreads();
+    const end = seen.at(-1) ?? 0;
+    expect(Math.min(...seen)).toBeLessThan(end / 2); // gathered...
+    const between = seen.filter((s) => s > end * 0.4 && s < end * 0.9);
+    expect(between.length).toBeGreaterThan(1); // ...and seen on its way out, not in one jump
+    await expect.poll(inView).toBe(true);
+
+    // The shortcut too; the dots can be dragged as ever afterwards.
+    const second = await memory();
+    await page.keyboard.press('Shift+2');
+    await expect.poll(memory, { timeout: 15_000 }).not.toBe(second);
+    await settled(page, 'Hub'); // the glide to it all is over too
+    const from = await centre(page, 'Hub');
+    const leaf = await centre(page, 'Leaf 0');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 150, from.y + 80, { steps: 15 });
+    await expect.poll(async () => distance(await centre(page, 'Leaf 0'), leaf)).toBeGreaterThan(20);
+    await page.mouse.up();
+
+    // Arranging by hand: no such button.
+    await page.getByRole('button', { name: 'Graph Settings' }).click();
+    await page.getByRole('checkbox', { name: 'Arrange automatically' }).uncheck();
+    await expect(page.getByRole('button', { name: 'Arrange Graph Anew' })).toHaveCount(0);
+  });
+
+  test('the phone app has no button to arrange the graph anew', async ({ page, api }) => {
+    await withAutoLayout(page);
+    await api.createNode({ title: 'Solo' });
+    await phoneWithCopy(page, api);
+    await expect(page.getByRole('button', { name: 'Fit Graph to Screen' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Arrange Graph Anew' })).toHaveCount(0);
+  });
+
   test('dragging moves the others along, and saves no position', async ({
     page,
     api,

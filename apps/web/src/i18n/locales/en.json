@@ -153,6 +153,7 @@
   "save.failed": "Saving failed: {error}",
   "save.notYet": "Not saved yet: something here isn’t valid, or a save failed (it will be retried).",
   "cmd.fitView": "Fit Graph to Screen",
+  "cmd.rearrange": "Arrange Graph Anew",
   "cmd.zoomIn": "Zoom In",
   "cmd.zoomOut": "Zoom Out",
   "cmd.newTag": "New Top-Level Tag",

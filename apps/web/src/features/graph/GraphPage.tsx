@@ -270,6 +270,8 @@ function GraphCanvas() {
   const followId = useRef<string | null>(null);
   /** Likewise the dots of a path just asked for: fitted again once they have settled. */
   const followPath = useRef<readonly string[] | null>(null);
+  /** Likewise the whole graph, after it was told to arrange itself anew. */
+  const followAll = useRef(false);
   /** Are the forces still moving the dots? (Set once they are set up, below.) */
   const settling = useRef<() => boolean>(() => false);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -277,6 +279,7 @@ function GraphCanvas() {
     userMoved.current = true;
     followId.current = null;
     followPath.current = null;
+    followAll.current = false;
   };
   const mounted = useRef(false);
   useEffect(() => {
@@ -599,7 +602,11 @@ function GraphCanvas() {
       followId.current = null;
       const path = followPath.current;
       followPath.current = null;
-      if (path !== null) {
+      const all = followAll.current;
+      followAll.current = false;
+      if (all) {
+        void flow.fitView({ ...fitViewOptions, duration: 300 }).then(keepView);
+      } else if (path !== null) {
         fitPath(path);
       } else if (follow !== null) {
         void flow.fitView({ nodes: [{ id: follow }], maxZoom: 1.5, duration: 300 }).then(keepView);
@@ -609,6 +616,22 @@ function GraphCanvas() {
       }
     },
   });
+
+  // Not in the phone app: drawing every step is what it is slow at.
+  const canRearrange = auto && !readOnly;
+  const rearrange = () => {
+    if (dragging || nodes.length === 0) return;
+    takeView();
+    followAll.current = true;
+    // Where they burst from. Kept, for a visit elsewhere before they rest.
+    void flow.setCenter(0, 0, { zoom: flow.getZoom(), duration: 200 }).then(keepView);
+    forces.rearrange();
+  };
+  useEffect(() => {
+    if (!auto) followAll.current = false; // no rest to wait for any more
+  }, [auto]);
+  useCommandHandler('km.graph.rearrange', rearrange, canRearrange);
+  const rearrangeTip = useCommandTooltip('km.graph.rearrange', { always: true });
 
   const { moving } = forces;
   useEffect(() => {
@@ -631,6 +654,7 @@ function GraphCanvas() {
     if (!revealReady) return;
     userMoved.current = true;
     followPath.current = null; // this is what is looked at now
+    followAll.current = false;
     followId.current = settling.current() ? reveal : null;
     void flow.fitView({ nodes: [{ id: reveal }], maxZoom: 1.5, duration: 300 }).then(keepView);
     setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === reveal })));
@@ -948,6 +972,22 @@ function GraphCanvas() {
                     <path d="M0 0h4v1.5H1.5V4H0zm8 0h4v4h-1.5V1.5H8zM0 8h1.5v2.5H4V12H0zm10.5 0H12v4H8v-1.5h2.5z" />
                   </svg>
                 </ControlButton>
+                {canRearrange && (
+                  <ControlButton
+                    aria-label={t('cmd.rearrange')}
+                    {...rearrangeTip}
+                    onClick={rearrange}
+                  >
+                    {/* Dots flying out from the middle. */}
+                    <svg viewBox="0 0 12 12" aria-hidden="true">
+                      <circle cx="6" cy="6" r="1.8" />
+                      <circle cx="1.5" cy="1.5" r="1.3" />
+                      <circle cx="10.5" cy="1.5" r="1.3" />
+                      <circle cx="1.5" cy="10.5" r="1.3" />
+                      <circle cx="10.5" cy="10.5" r="1.3" />
+                    </svg>
+                  </ControlButton>
+                )}
               </Controls>
               <MiniMap<KmFlowNode>
                 pannable

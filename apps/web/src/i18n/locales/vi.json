@@ -153,6 +153,7 @@
   "save.failed": "Lưu thất bại: {error}",
   "save.notYet": "Chưa lưu hết: có chỗ chưa hợp lệ, hoặc lưu bị lỗi (sẽ tự thử lại).",
   "cmd.fitView": "Vừa đồ thị với màn hình",
+  "cmd.rearrange": "Sắp xếp lại đồ thị",
   "cmd.zoomIn": "Phóng to",
   "cmd.zoomOut": "Thu nhỏ",
   "cmd.newTag": "Thẻ cấp cao nhất mới",

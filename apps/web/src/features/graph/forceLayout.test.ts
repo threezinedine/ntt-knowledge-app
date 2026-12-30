@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { missedSteps, offRow, warmUp } from './forceLayout';
+import { burstDecay, gathered, missedSteps, offRow, warmUp } from './forceLayout';
 
 describe('missedSteps', () => {
   it('is none at 60 frames a second, and what a slow frame left out', () => {
@@ -17,6 +17,25 @@ describe('offRow', () => {
     const dots = [0, 160, 320].map((x, i) => offRow({ x, y: 0 }, i));
     expect(new Set(dots.map((d) => d.y)).size).toBe(3);
     for (const d of dots) expect(Math.abs(d.y)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('gathered', () => {
+  it('packs the dots round the middle, none on another', () => {
+    const at = gathered(60);
+    expect(at).toHaveLength(60);
+    at.forEach((a, i) => {
+      expect(Math.hypot(a.x, a.y)).toBeLessThan(100);
+      for (const b of at.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(5);
+    });
+  });
+});
+
+describe('burstDecay', () => {
+  it('starts slow and ends at the usual speed', () => {
+    expect(burstDecay(60)).toBeCloseTo(0.9);
+    expect(burstDecay(30)).toBeLessThan(0.9);
+    expect(burstDecay(0)).toBe(0.35);
   });
 });
 

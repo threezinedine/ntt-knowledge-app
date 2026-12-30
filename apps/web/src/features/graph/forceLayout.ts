@@ -45,6 +45,8 @@ export interface ForceLayout {
   hold: (dragged: readonly { id: string; position: { x: number; y: number } }[]) => void;
   /** The drag ended: the held dots join the forces again. */
   release: () => void;
+  /** Gathers every dot in the middle and lets them spread out anew, each time another way. */
+  rearrange: () => void;
   /** The dots are still finding their places. */
   moving: () => boolean;
 }
@@ -57,6 +59,13 @@ const STEP_MS = 1000 / 60;
  * graph too big to finish in time arranges the rest on screen.
  */
 const WARM_UP_MS = 250;
+/** How long the dots stay gathered before they burst out again (rearrange). */
+const GATHERED_MS = 200;
+/** How fast a dot loses speed: a share of it per step. */
+const VELOCITY_DECAY = 0.35;
+/** A burst starts with this much, easing off over so many steps: at full speed it is over in a blink. */
+const BURST_DECAY = 0.9;
+const BURST_STEPS = 60;
 /** Steps between looks at the clock. */
 const WARM_UP_BATCH = 5;
 /** Steps one drawn frame may make up for (dots would jump, or a slow machine never catch up). */
@@ -70,6 +79,18 @@ export function offRow(at: { x: number; y: number }, index: number): { x: number
   const angle = index * 2.4; // the golden angle: no two neighbours alike
   return { x: at.x + Math.cos(angle), y: at.y + Math.sin(angle) };
 }
+
+/** `count` places packed round the middle, about `gap` apart (a sunflower's seeds). */
+export function gathered(count: number, gap = 12): { x: number; y: number }[] {
+  return Array.from({ length: count }, (_, i) => {
+    const r = gap * Math.sqrt(i);
+    return { x: r * Math.cos(i * 2.4), y: r * Math.sin(i * 2.4) };
+  });
+}
+
+/** The velocity decay with `left` steps of a burst to go: back to the usual at none. */
+export const burstDecay = (left: number): number =>
+  VELOCITY_DECAY + (BURST_DECAY - VELOCITY_DECAY) * (left / BURST_STEPS);
 
 /** Steps the simulation is behind after `elapsedMs` since the last one (which made one itself). */
 export function missedSteps(elapsedMs: number): number {
@@ -107,6 +128,10 @@ export function useForceLayout(options: {
   /** What the running layout is for (layoutKey), and the settle fired for one that needed no steps. */
   const key = useRef('');
   const settleFrame = useRef(0);
+  const lastTick = useRef(0);
+  /** The gathered dots burst out (rearrange): the steps it still takes, and its start. */
+  const burstLeft = useRef(0);
+  const burst = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const save = useCallback(
     (at: ReadonlyMap<string, SimNode>, settledKey: string | null) => {
       if (!remember || at.size === 0) return;
@@ -152,17 +177,21 @@ export function useForceLayout(options: {
   useEffect(() => {
     if (!enabled) return;
     let frame = 0;
-    let lastTick = 0;
     const simulation = forceSimulation<SimNode, SimLink>([])
       .alphaDecay(0.03)
-      .velocityDecay(0.35)
+      .velocityDecay(VELOCITY_DECAY)
       .on('tick', () => {
         // d3 takes one step per frame, and drawing a big graph makes frames slow:
         // catch up, or settling takes as many times longer.
         const now = performance.now();
-        const missed = missedSteps(now - lastTick);
-        lastTick = now;
+        const missed = missedSteps(now - lastTick.current);
+        lastTick.current = now;
         if (missed > 0) simulation.tick(missed);
+        if (burstLeft.current > 0) {
+          burstLeft.current = Math.max(0, burstLeft.current - 1 - missed);
+          // At full strength until then: the slow start must not leave the graph cramped.
+          simulation.velocityDecay(burstDecay(burstLeft.current)).alpha(1);
+        }
         if (frame !== 0) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
@@ -177,6 +206,8 @@ export function useForceLayout(options: {
       simulation.stop();
       cancelAnimationFrame(frame);
       cancelAnimationFrame(settleFrame.current);
+      clearTimeout(burst.current);
+      burstLeft.current = 0;
       // Left before they came to rest: go on from here next time.
       if (simulation.alpha() >= simulation.alphaMin()) save(byId.current, null);
       sim.current = null;
@@ -270,6 +301,30 @@ export function useForceLayout(options: {
 
   return {
     moving,
+    rearrange: () => {
+      const simulation = sim.current;
+      if (!simulation) return;
+      cancelAnimationFrame(settleFrame.current);
+      const places = gathered(simulation.nodes().length);
+      // Any dot may get any place: pressed again, a tangled graph comes out differently.
+      for (const n of simulation.nodes()) {
+        const [at] = places.splice(Math.floor(Math.random() * places.length), 1);
+        n.x = at?.x ?? 0;
+        n.y = at?.y ?? 0;
+        n.vx = 0;
+        n.vy = 0;
+      }
+      burstLeft.current = BURST_STEPS;
+      lastTick.current = performance.now();
+      simulation.stop().alpha(1).velocityDecay(burstDecay(BURST_STEPS));
+      place();
+      // Seen together for a moment; then from the first step on (none to catch up with).
+      clearTimeout(burst.current);
+      burst.current = setTimeout(() => {
+        lastTick.current = performance.now();
+        simulation.restart();
+      }, GATHERED_MS);
+    },
     hold: (dragged) => {
       const simulation = sim.current;
       if (!simulation) return;

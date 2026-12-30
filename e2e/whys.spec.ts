@@ -189,6 +189,8 @@ test.describe('5 Whys', () => {
     }
     await d.getByRole('button', { name: 'Save changes' }).click();
     await expect(page.getByText('Level up!')).toBeAttached();
+    // The card may come first; until the save is through, Escape would ask about the edits.
+    await expect(page.locator('.toast', { hasText: 'Session saved' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(d).toHaveCount(0);
   });
