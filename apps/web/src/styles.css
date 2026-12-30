@@ -2074,7 +2074,8 @@ kbd {
   grid-template-columns: 16px auto 1fr auto;
   grid-template-areas:
     'twistie dot name level'
-    '. bar bar exp';
+    '. bar bar exp'
+    '. stuck stuck stuck';
   align-items: center;
   column-gap: 6px;
   row-gap: 2px;
@@ -2219,6 +2220,16 @@ kbd {
   flex-shrink: 0;
   padding: 3px 10px;
   font-size: 12px;
+}
+/* At a bottleneck: EXP stands still until the field is deep enough. */
+.field-stuck {
+  grid-area: stuck;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--warn);
+}
+.is-stuck .field-exp {
+  color: var(--warn);
 }
 .field-exp {
   grid-area: exp;

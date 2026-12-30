@@ -35,6 +35,33 @@ const exp = async () => (await t.request<ExpSnapshot>('GET', '/api/exp')).body;
 const of = (snapshot: ExpSnapshot, tagId: string) => snapshot.tags.find((x) => x.tagId === tagId);
 
 describe('GET /api/exp', () => {
+  it('holds a field at a bottleneck of the stored table until it is deep enough', async () => {
+    await t.close();
+    t = await createTestApp({
+      levelConfig: levelConfigSchema.parse({
+        levelThresholds: [20, 40],
+        wordsPerExp: 1,
+        bottlenecks: [{ level: 1, content: 2, whys: 10, notes: 2 }],
+      }),
+    });
+    const cpu = await tag('CPU');
+    const a = await node('A', [cpu.id], 'one two three');
+    const b = await node('B', [cpu.id], 'one');
+    await node('C', [cpu.id]);
+    await node('D', [cpu.id]);
+    expect(of(await exp(), cpu.id)).toMatchObject({
+      exp: 20,
+      level: 1,
+      bottleneck: { words: 0, wordNotes: 0, chains: 2, chainNotes: 2, saved: 24 },
+    });
+    const why = { whys: [{ question: 'a', answer: 'yes', children: [] }] };
+    await t.request('POST', `/api/nodes/${a.id}/whys`, why);
+    await t.request('POST', `/api/nodes/${a.id}/whys`, why); // the same note: counts no further
+    expect(of(await exp(), cpu.id)?.bottleneck).toMatchObject({ chains: 1, saved: 34 });
+    await t.request('POST', `/api/nodes/${b.id}/whys`, why);
+    expect(of(await exp(), cpu.id)).toMatchObject({ exp: 59, level: 3, bottleneck: null });
+  });
+
   it('gives each tag EXP from its nodes and rolls it up to the parents', async () => {
     const computer = await tag('Computer');
     const cpu = await tag('CPU', computer.id);
@@ -52,6 +79,7 @@ describe('GET /api/exp', () => {
       nodeCount: 2,
       level: 2,
       levelStartExp: 20,
+      bottleneck: null,
       nextLevelExp: 40,
     });
   });

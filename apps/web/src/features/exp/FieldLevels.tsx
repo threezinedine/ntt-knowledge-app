@@ -1,4 +1,4 @@
-import type { TagExp } from '@km/core';
+import { CHAIN_DEPTH, type StuckField, type TagExp } from '@km/core';
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useExp } from '../../api/queries';
 import { readJson, writeJson } from '../../commands/storage';
@@ -19,6 +19,25 @@ export function levelProgress(e: TagExp): number {
   if (e.nextLevelExp === null) return 1;
   const span = e.nextLevelExp - e.levelStartExp;
   return span > 0 ? Math.min(1, Math.max(0, (e.exp - e.levelStartExp) / span)) : 1;
+}
+
+/** What a stuck field still needs, as things to do. */
+function missingText(b: StuckField, t: ReturnType<typeof useI18n>['t']): string {
+  // Even one is said: it may not be the note worked on so far, which can be full.
+  const spread = (notes: number) =>
+    t(notes > 1 ? 'exp.needSpread' : 'exp.needSpreadOne', { notes });
+  return [
+    ...(b.words > 0 ? [t('exp.needWords', { count: b.words, spread: spread(b.wordNotes) })] : []),
+    ...(b.chains > 0
+      ? [
+          t('exp.needChains', {
+            count: b.chains,
+            depth: CHAIN_DEPTH,
+            spread: spread(b.chainNotes),
+          }),
+        ]
+      : []),
+  ].join(' · ');
 }
 
 function readCollapsed(): Set<string> {
@@ -119,7 +138,15 @@ export function FieldLevels() {
             const detail =
               e.nextLevelExp === null
                 ? t('exp.detailMax', { exp: e.exp, nodes: e.nodeCount })
-                : t('exp.detail', { exp: e.exp, next: e.nextLevelExp, nodes: e.nodeCount });
+                : e.bottleneck
+                  ? t('exp.detailStuck', {
+                      missing: missingText(e.bottleneck, t),
+                      saved: e.bottleneck.saved,
+                      exp: e.exp,
+                      level: e.level + 1,
+                      nodes: e.nodeCount,
+                    })
+                  : t('exp.detail', { exp: e.exp, next: e.nextLevelExp, nodes: e.nodeCount });
             return (
               <li
                 key={id}
@@ -135,7 +162,7 @@ export function FieldLevels() {
                 aria-label={name}
                 aria-describedby={`${id}-desc`}
                 tabIndex={id === tabStop ? 0 : -1}
-                className="field-row"
+                className={`field-row${e.bottleneck ? ' is-stuck' : ''}`}
                 data-testid={`field-${name}`}
                 // The field's colour for its bar and level coin (text picked for contrast).
                 style={
@@ -191,6 +218,12 @@ export function FieldLevels() {
                     style={{ width: `${String(levelProgress(e) * 100)}%` }}
                   />
                 </span>
+                {e.bottleneck && (
+                  // Seen, not read again: the description above says it in full.
+                  <span className="field-stuck" aria-hidden="true">
+                    {t('exp.stuck', { missing: missingText(e.bottleneck, t) })}
+                  </span>
+                )}
               </li>
             );
           })}

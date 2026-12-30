@@ -8,6 +8,13 @@ level, derived on read from the nodes tagged with it or a descendant
 (`packages/core/src/exp.ts`, `GET /api/exp`). A node's EXP = base + capped word bonus +
 capped 5 Whys bonus (answered whys only, doubling per depth level: the user's choice) +
 capped link bonus (each distinct linked note, both ends earn; no self-loops, no wikilinks).
+**Bottlenecks** (`fieldProgress`, the user's design: levels must not come from listing notes):
+at levels 3, 6, 9, ... a field's EXP stands still until its text EXP **and** its 5 Whys EXP
+reach a share of the next level's (10%, +10% each time, up to 50%; 15% of it text, the rest
+whys), spread over at least as many notes as the level's number (one note counts only up to its share;
+new empty notes never cost a level: the user's choice). EXP earned meanwhile is kept and counts
+at once after the breakthrough. Levels were recomputed, dropping included (the user agreed).
+`levelFor` ignores the bottlenecks: use `fieldProgress`.
 The level table is a JSON file on the hub (`KM_LEVEL_CONFIG`, default
 `level-config.json` next to the DB): the operator edits it and restarts; devices fetch
 it (`GET /api/hub/config`) at connect and pull. No UI to change it. Tasks were removed

@@ -100,6 +100,79 @@ test.describe('fields and levels', () => {
     await expect(cheer).toHaveCount(0);
   });
 
+  test('listing notes gets a field stuck; text and 5 Whys break it through several levels', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(
+      isMobile,
+      'Fields beside the editor: the desktop layout (a phone has them on a tab).',
+    );
+    const tag = await api.createTag('Rust');
+    // 80 notes, two of them deep: as much as two can count, and it takes three.
+    for (let i = 0; i < 80; i++) {
+      const content = i < 2 ? 'word '.repeat(40) : '';
+      const { id } = await api.createNode({ title: `R${i}`, tagIds: [tag.id], content });
+      if (i >= 2) continue;
+      const answered = (question: string, children: unknown[] = []) => ({
+        question,
+        answer: 'Because',
+        children,
+      });
+      await page.request.post(`/api/nodes/${id}/whys`, {
+        data: { whys: [answered('A?', [answered('B?', [answered('C?')])])] },
+      });
+    }
+    const node = await api.createNode({ title: 'Ownership', tagIds: [tag.id] });
+    const unanswered = (question: string, children: unknown[] = []) => ({
+      question,
+      answer: '',
+      children,
+    });
+    await page.request.post(`/api/nodes/${node.id}/whys`, {
+      data: {
+        summary: 'First look',
+        whys: [unanswered('A?', [unanswered('B?', [unanswered('C?')])])],
+      },
+    });
+    await page.goto(`/nodes/${node.id}`);
+    const row = fields(page).getByTestId('field-Rust');
+    await expect(row).toContainText('Lv 3');
+    await expect(row).toContainText('300/300');
+    await expect(row).toContainText(
+      'Bottleneck, needs ~20 words (in a note with little yet) · 5 Whys 3 deep ×1 (in a note with little yet)',
+    );
+    await expect(row).toHaveAccessibleDescription(
+      /stands still at 300.*Saved up for then: 584 EXP/,
+    );
+
+    // Text alone isn't enough.
+    await page.locator('.cm-content').click();
+    await page.keyboard.insertText('word '.repeat(200));
+    await expect(row).toContainText(
+      'Bottleneck, needs 5 Whys 3 deep ×1 (in a note with little yet)',
+    );
+    await expect(row).toContainText('Lv 3');
+
+    // Now the 5 Whys too: 35 more, and 929 EXP is level 6.
+    await page.getByRole('button', { name: 'Open 5 Whys' }).click();
+    const dialog = page.getByRole('dialog', { name: /^5 Whys:/ });
+    await dialog.getByRole('button', { name: /First look/ }).click();
+    for (const why of ['1', '1.1', '1.1.1']) {
+      await dialog
+        .getByRole('group', { name: `Why ${why}`, exact: true })
+        .getByLabel('Answer')
+        .first()
+        .fill('Because');
+    }
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    const cheer = page.getByRole('status').filter({ hasText: 'Breakthrough!' });
+    await expect(cheer).toContainText('Rust broke through to level 6');
+    await expect(row).toContainText('929/1050');
+    await expect(row).not.toContainText('Bottleneck');
+  });
+
   test('there is no control to change levels', async ({ page, api }) => {
     await api.createTag('Solo');
     await page.goto('/');

@@ -190,6 +190,12 @@ fields with a progress bar; parents include everything under them.
   Both ends of a link earn it; two links between the same notes count once, and
   `[[wikilinks]]` in the text don't count.
 - Deeper 5 Whys answers are worth more: each level down earns twice the one above.
+- **Bottlenecks**: listing notes alone doesn't make an expert. At levels 3, 6, 9 and so on a
+  field stops until it is deep enough: it needs EXP from its notes' text **and** from their
+  5 Whys, more of both each time (together 10% of the next level's EXP at level 3, up to
+  half of it from level 15), spread over at least as many notes as the level's number (6 at level 6),
+  as one note counts only up to its share. The list says what is still missing. EXP earned
+  meanwhile is kept, so breaking through can bring several levels at once.
 - Reaching a new level shows a short celebration.
 - The numbers (EXP per note, bonuses, level thresholds) are set on the hub and handed to
   every device; see [INSTALL.md](INSTALL.md#fields-and-levels-table).

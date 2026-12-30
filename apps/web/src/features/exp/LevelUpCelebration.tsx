@@ -21,13 +21,15 @@ export function LevelUpCelebration() {
   const exp = useExp();
   const index = useTagIndex();
   const best = useRef<Map<string, number>>(new Map());
+  const stuck = useRef<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState<{ ups: LevelUp[]; id: number } | null>(null);
   const [held, setHeld] = useState(false);
 
   useEffect(() => {
     if (!exp.data) return;
-    const result = detectLevelUps(best.current, exp.data.tags);
+    const result = detectLevelUps(best.current, exp.data.tags, stuck.current);
     best.current = result.best;
+    stuck.current = result.stuck;
     if (result.ups.length === 0) return;
     // Still on screen: add to it (newer level wins) and restart the timer.
     setShown((s) => ({
@@ -113,7 +115,9 @@ export function LevelUpCelebration() {
             ★
           </span>
           <div className="level-up-text">
-            <strong className="level-up-title">{t('levelUp.title')}</strong>
+            <strong className="level-up-title">
+              {t(ups.every((u) => u.breakthrough) ? 'levelUp.breakthrough' : 'levelUp.title')}
+            </strong>
             <ul className="level-up-list">
               {ups.map((u) => {
                 const node = index.byId.get(u.tagId);
@@ -124,7 +128,10 @@ export function LevelUpCelebration() {
                       style={{ background: tagColor(index, u.tagId) }}
                       aria-hidden="true"
                     />
-                    {t('levelUp.reached', { name: node?.tag.name ?? '', level: u.level })}
+                    {t(u.breakthrough ? 'levelUp.brokeThrough' : 'levelUp.reached', {
+                      name: node?.tag.name ?? '',
+                      level: u.level,
+                    })}
                   </li>
                 );
               })}

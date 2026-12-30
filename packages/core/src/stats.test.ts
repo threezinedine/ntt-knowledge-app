@@ -53,6 +53,29 @@ describe('learningStats', () => {
     expect(weeks[2]?.start).toBe(weekStart(now));
   });
 
+  it('puts the jump past a bottleneck in the week it was dug through', () => {
+    const table = levelConfigSchema.parse({
+      expPerNode: 10,
+      expPerWhy: 5,
+      expPerLink: 0,
+      levelThresholds: [10, 20, 30],
+      bottlenecks: [{ level: 1, content: 0, whys: 5 }],
+    });
+    const tags = [{ id: 'cs', parentId: null }];
+    const node = (more: Partial<StatsNode>): StatsNode => ({
+      createdAt: daysAgo(30),
+      touchedAt: daysAgo(1),
+      words: 0,
+      tags: [{ id: 'cs', since: daysAgo(30), touchedAt: daysAgo(30) }],
+      whys: [],
+      links: [],
+      ...more,
+    });
+    const nodes = [node({}), node({}), node({ whys: [{ createdAt: daysAgo(8), depths: [1] }] })];
+    const { weeks } = learningStats(tags, nodes, table, now, 3);
+    expect(weeks.map((w) => w.levelUps)).toEqual([[], [{ tagId: 'cs', from: 1, to: 4 }], []]);
+  });
+
   it('puts a level-up in the week it was earned, for the field and its parents', () => {
     const { weeks } = learningStats(
       tags,

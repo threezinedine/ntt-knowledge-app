@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { computeTagExp, levelFor, type ExpTag, type LevelConfig } from './exp.js';
+import { computeTagExp, fieldProgress, type ExpTag, type LevelConfig } from './exp.js';
 
 /** GET /api/stats: weeks shown unless asked otherwise. */
 export const STATS_WEEKS = 12;
@@ -67,7 +67,7 @@ export function weekStart(ms: number, weeks = 0): number {
 /**
  * New notes and level-ups per week, and the fields left alone. No history is
  * stored, so past levels are worked out from when each note, tag, 5 Whys
- * session and link was added, with today's text, tag tree and level table:
+ * session and link was added, with today's text, tag tree and level rules:
  * text added to an old note counts from the note's first day, a link whose end
  * was moved from when it was first made, and deleted notes don't count at all.
  */
@@ -88,9 +88,9 @@ export function learningStats(
         linked: n.links.filter((since) => since < time).length,
       }));
     return new Map(
-      [...computeTagExp(tags, known, config)].map(([id, { exp }]) => [
+      [...computeTagExp(tags, known, config)].map(([id, totals]) => [
         id,
-        levelFor(exp, config).level,
+        fieldProgress(totals, config).level,
       ]),
     );
   };

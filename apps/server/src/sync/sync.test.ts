@@ -1,8 +1,10 @@
 import { gunzipSync } from 'node:zlib';
 import {
+  levelConfigSchema,
   SNAPSHOT_FORMAT,
   snapshotSchema,
   type ApiErrorBody,
+  type ExpSnapshot,
   type GraphNode,
   type HubVersion,
   type HubVersionList,
@@ -615,6 +617,27 @@ describe('sync review fixes', () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.levelConfig.expPerNode).toBe(10);
+  });
+
+  it("a device holds fields at the hub's bottlenecks once connected", async () => {
+    await hub.close();
+    hub = await createTestApp({
+      levelConfig: levelConfigSchema.parse({
+        levelThresholds: [10, 20],
+        bottlenecks: [{ level: 1, content: 0, whys: 5, notes: 1 }],
+      }),
+    });
+    const tag = (await a.request<{ id: string }>('POST', '/api/tags', { name: 'CPU' })).body;
+    for (const title of ['A', 'B']) {
+      await a.request('POST', '/api/nodes', { title, tagIds: [tag.id] });
+    }
+    await connect(a, 'PC A');
+    const { body } = await a.request<ExpSnapshot>('GET', '/api/exp');
+    expect(body.tags[0]).toMatchObject({
+      level: 1,
+      exp: 10,
+      bottleneck: { words: 0, chains: 1, saved: 10 },
+    });
   });
 });
 
