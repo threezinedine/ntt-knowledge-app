@@ -1825,6 +1825,7 @@ kbd {
   color: var(--text);
   font-size: 12px;
   line-height: 18px;
+  white-space: pre-line;
   pointer-events: none;
 }
 .tooltip .keys {
@@ -2074,14 +2075,21 @@ kbd {
   grid-template-columns: 16px auto 1fr auto;
   grid-template-areas:
     'twistie dot name level'
-    '. bar bar exp'
-    '. stuck stuck stuck';
+    '. bar bar exp';
   align-items: center;
   column-gap: 6px;
   row-gap: 2px;
   padding: 3px 8px 3px 4px;
   cursor: default;
   outline: none;
+}
+/* At a bottleneck: a "!" by the level; what is missing is in the tooltip. */
+.field-row.is-stuck {
+  grid-template-columns: 16px auto 1fr auto auto;
+  grid-template-areas:
+    'twistie dot name alert level'
+    '. bar bar exp exp'
+    '. stuck stuck stuck stuck';
 }
 .field-row[aria-expanded] {
   cursor: pointer;
@@ -2221,16 +2229,6 @@ kbd {
   padding: 3px 10px;
   font-size: 12px;
 }
-/* At a bottleneck: EXP stands still until the field is deep enough. */
-.field-stuck {
-  grid-area: stuck;
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--warn);
-}
-.is-stuck .field-exp {
-  color: var(--warn);
-}
 .field-exp {
   grid-area: exp;
   font-family: var(--mono);
@@ -2238,6 +2236,37 @@ kbd {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   white-space: nowrap;
+}
+.is-stuck .field-exp {
+  justify-self: end;
+  color: var(--danger);
+  font-weight: 700;
+}
+.field-alert {
+  grid-area: alert;
+  position: relative;
+  width: 16px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+/* A finger needs more room than the mark takes. */
+.field-alert::after {
+  content: '';
+  position: absolute;
+  inset: -8px -10px;
+}
+/* Touch screens have no tooltip: a tap on the mark opens this line. */
+.field-stuck {
+  grid-area: stuck;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  white-space: pre-line;
 }
 
 /* ---------- start-up gate (busy, failed, insecure address) ---------- */

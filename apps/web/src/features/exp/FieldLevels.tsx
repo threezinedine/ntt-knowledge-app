@@ -81,6 +81,9 @@ export function FieldLevels() {
     [index.tree, collapsed, byTag],
   );
 
+  /** Touch screens: the stuck field whose "!" was tapped, to say what it lacks. */
+  const [explained, setExplained] = useState<string | null>(null);
+
   // Roving tabindex: one row in the tab order, arrows move within the tree.
   const [activeId, setActiveId] = useState<string | null>(null);
   const tabStop = rows.some((r) => r.node.tag.id === activeId)
@@ -191,6 +194,22 @@ export function FieldLevels() {
                 </span>
                 <span className="field-dot" style={{ background: color }} aria-hidden="true" />
                 <span className="field-name">{name}</span>
+                {e.bottleneck && (
+                  // Not for screen readers: the description below says it all.
+                  <span
+                    className="field-alert"
+                    aria-hidden="true"
+                    data-testid="field-alert"
+                    onClick={(ev) => {
+                      // A mouse has the tooltip; its click is the row's.
+                      if ((ev.nativeEvent as PointerEvent).pointerType === 'mouse') return;
+                      ev.stopPropagation();
+                      setExplained(explained === id ? null : id);
+                    }}
+                  >
+                    !
+                  </span>
+                )}
                 <span className="field-level">
                   {top ? t('exp.levelMax', { level: e.level }) : t('exp.level', { level: e.level })}
                 </span>
@@ -218,10 +237,9 @@ export function FieldLevels() {
                     style={{ width: `${String(levelProgress(e) * 100)}%` }}
                   />
                 </span>
-                {e.bottleneck && (
-                  // Seen, not read again: the description above says it in full.
+                {e.bottleneck && explained === id && (
                   <span className="field-stuck" aria-hidden="true">
-                    {t('exp.stuck', { missing: missingText(e.bottleneck, t) })}
+                    {detail}
                   </span>
                 )}
               </li>

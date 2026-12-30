@@ -15,6 +15,8 @@ whys), spread over at least as many notes as the level's number (one note counts
 new empty notes never cost a level: the user's choice). EXP earned meanwhile is kept and counts
 at once after the breakthrough. Levels were recomputed, dropping included (the user agreed).
 `levelFor` ignores the bottlenecks: use `fieldProgress`.
+A stuck field shows only a red "!" and red EXP (the user's choice); what it lacks is in the
+tooltip, or under the row after a tap on the "!".
 The level table is a JSON file on the hub (`KM_LEVEL_CONFIG`, default
 `level-config.json` next to the DB): the operator edits it and restarts; devices fetch
 it (`GET /api/hub/config`) at connect and pull. No UI to change it. Tasks were removed

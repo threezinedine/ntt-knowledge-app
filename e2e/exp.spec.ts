@@ -140,8 +140,11 @@ test.describe('fields and levels', () => {
     const row = fields(page).getByTestId('field-Rust');
     await expect(row).toContainText('Lv 3');
     await expect(row).toContainText('300/300');
-    await expect(row).toContainText(
-      'Bottleneck, needs ~20 words (in a note with little yet) · 5 Whys 3 deep ×1 (in a note with little yet)',
+    // Only a "!": what is missing shows on hover.
+    await expect(row.getByTestId('field-alert')).toBeVisible();
+    await row.hover();
+    await expect(page.getByRole('tooltip')).toContainText(
+      'Still needed: ~20 words (in a note with little yet) · 5 Whys 3 deep ×1 (in a note with little yet)',
     );
     await expect(row).toHaveAccessibleDescription(
       /stands still at 300.*Saved up for then: 584 EXP/,
@@ -150,8 +153,8 @@ test.describe('fields and levels', () => {
     // Text alone isn't enough.
     await page.locator('.cm-content').click();
     await page.keyboard.insertText('word '.repeat(200));
-    await expect(row).toContainText(
-      'Bottleneck, needs 5 Whys 3 deep ×1 (in a note with little yet)',
+    await expect(row).toHaveAccessibleDescription(
+      /Still needed: 5 Whys 3 deep ×1 \(in a note with little yet\)/,
     );
     await expect(row).toContainText('Lv 3');
 
@@ -170,7 +173,27 @@ test.describe('fields and levels', () => {
     const cheer = page.getByRole('status').filter({ hasText: 'Breakthrough!' });
     await expect(cheer).toContainText('Rust broke through to level 6');
     await expect(row).toContainText('929/1050');
-    await expect(row).not.toContainText('Bottleneck');
+    await expect(row.getByTestId('field-alert')).toHaveCount(0);
+  });
+
+  test('on a touch screen, a tap on the "!" says what a stuck field lacks', async ({
+    page,
+    api,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, 'A mouse has the tooltip.');
+    const tag = await api.createTag('Rust');
+    for (let i = 0; i < 31; i++) await api.createNode({ title: `R${i}`, tagIds: [tag.id] });
+    await page.goto('/');
+    await showFields(page);
+    const row = fields(page).getByTestId('field-Rust');
+    const lacks = row.locator('.field-stuck');
+    await expect(row).toContainText('300/300');
+    await expect(lacks).toHaveCount(0);
+    await row.getByTestId('field-alert').tap();
+    await expect(lacks).toContainText('Still needed: ~100 words (3+ notes)');
+    await row.getByTestId('field-alert').tap();
+    await expect(lacks).toHaveCount(0);
   });
 
   test('there is no control to change levels', async ({ page, api }) => {
