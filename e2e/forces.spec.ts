@@ -68,6 +68,78 @@ test.describe('auto layout (forces)', () => {
     expect(apart).toBeGreaterThan(10);
   });
 
+  test('opens as it was left, without arranging itself again; a new note joins in', async ({
+    page,
+    api,
+  }) => {
+    await withAutoLayout(page);
+    const hub = await api.createNode({ title: 'Hub' });
+    for (let i = 0; i < 12; i++) {
+      const n = await api.createNode({ title: `Leaf ${i}` });
+      await api.createEdge(hub.id, n.id, 'has');
+    }
+    /** Where every dot is in the graph, whatever the view. */
+    const places = () =>
+      page.evaluate<Record<string, [number, number]>>(`Object.fromEntries(
+        [...document.querySelectorAll('.react-flow__node')].map((el) => [
+          el.textContent,
+          el.style.transform.match(/-?[\\d.]+/g).slice(0, 2).map(Number),
+        ]),
+      )`);
+    const furthest = (a: Record<string, number[]>, b: Record<string, number[]>) =>
+      Math.max(
+        ...Object.entries(a).map(([title, [x = 0, y = 0]]) =>
+          Math.hypot(x - (b[title]?.[0] ?? Infinity), y - (b[title]?.[1] ?? Infinity)),
+        ),
+      );
+    const dots = page.locator('.react-flow__node');
+    await page.goto('/');
+    await expect(dots).toHaveCount(13);
+    await settled(page, 'Hub');
+    await expect.poll(() => page.evaluate(`localStorage.getItem('km.graph.layout')`)).toBeTruthy();
+    const fresh = await places();
+
+    // Not what arranging it anew would give: only a remembered layout has these places.
+    await page.evaluate(`
+      const saved = JSON.parse(localStorage.getItem('km.graph.layout'));
+      for (const place of Object.values(saved.at)) place[0] += 700;
+      localStorage.setItem('km.graph.layout', JSON.stringify(saved));
+    `);
+    // Every view the graph is drawn in from the start, once its dots show.
+    await page.addInitScript({
+      content: `
+        window.views = [];
+        (function look() {
+          const dot = document.querySelector('.react-flow__node');
+          if (dot && getComputedStyle(dot).visibility === 'visible') {
+            const view = document.querySelector('.react-flow__viewport').style.transform;
+            if (window.views.at(-1) !== view) window.views.push(view);
+          }
+          requestAnimationFrame(look);
+        })();
+      `,
+    });
+    await page.reload();
+    await expect(dots).toHaveCount(13);
+    const shifted = Object.fromEntries(
+      Object.entries(fresh).map(([title, [x, y]]) => [title, [x + 700, y]]),
+    );
+    expect(furthest(shifted, await places())).toBeLessThan(1.5); // from the first look on
+    await page.waitForTimeout(700);
+    expect(furthest(shifted, await places())).toBeLessThan(1.5);
+    expect(await page.evaluate('window.views.length')).toBe(1); // fitted at once, no glide
+
+    const added = await api.createNode({ title: 'Added' });
+    await api.createEdge(hub.id, added.id, 'has');
+    await page.reload();
+    await expect(dots).toHaveCount(14);
+    await settled(page, 'Hub');
+    const now = await places();
+    // As near as the other leaves, not left where new dots start.
+    const fromHub = (title: string) => furthest({ x: now[title] ?? [] }, { x: now.Hub ?? [] });
+    expect(fromHub('Added')).toBeLessThan(fromHub('Leaf 0') * 1.3);
+  });
+
   test('dragging moves the others along, and saves no position', async ({
     page,
     api,

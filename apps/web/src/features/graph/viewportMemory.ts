@@ -3,7 +3,7 @@ import type { Viewport } from '@xyflow/react';
 /**
  * Where the main graph's view was (pan and zoom), kept for this tab only
  * (sessionStorage): coming back from a node page shows the graph as it was
- * left. Only the view: with auto layout on, the dots may still have moved.
+ * left. Only the view; auto layout's dots are remembered in layoutMemory.ts.
  */
 const KEY = 'km.graph.viewport';
 const MIN_ZOOM = 0.05;

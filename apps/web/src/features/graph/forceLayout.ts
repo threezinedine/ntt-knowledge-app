@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useRef } from 'react';
 import type { KmFlowEdge, KmFlowNode } from './flowMapping';
 import type { GraphSettings } from './graphSettings';
+import { layoutKey, readLayout, writeLayout } from './layoutMemory';
 
 /**
  * Dots that arrange themselves, like Obsidian's graph: links pull their ends
@@ -21,7 +22,8 @@ import type { GraphSettings } from './graphSettings';
  * and the rest follow; on release it goes back to the forces.
  *
  * Positions are the simulation's, not saved: a layout that keeps moving
- * would otherwise count as an edit (and a change to push) all the time.
+ * would otherwise count as an edit (and a change to push) all the time. The
+ * main graph remembers them on this device only (layoutMemory.ts).
  */
 
 interface SimNode extends SimulationNodeDatum {
@@ -49,6 +51,14 @@ export interface ForceLayout {
 
 /** d3's own pace: one step per frame of a 60 Hz screen. */
 const STEP_MS = 1000 / 60;
+/**
+ * Opening a graph works this much of the way out before it is drawn: drawing
+ * every step is what makes a phone slow, the steps themselves are cheap. A
+ * graph too big to finish in time arranges the rest on screen.
+ */
+const WARM_UP_MS = 250;
+/** Steps between looks at the clock. */
+const WARM_UP_BATCH = 5;
 /** Steps one drawn frame may make up for (dots would jump, or a slow machine never catch up). */
 const MAX_STEPS = 8;
 
@@ -69,8 +79,11 @@ export function missedSteps(elapsedMs: number): number {
 /**
  * Runs the simulation while `enabled`. It reads the canvas's dots and links
  * (ids, sizes, where they are), and writes positions back through
- * `setNodes`, once per animation frame. `onSettled` fires whenever it comes to
- * rest (to fit the view; `first`: for the first time).
+ * `setNodes`, once per animation frame; the first arranging is mostly done
+ * before the dots are drawn. `remember`: start from where they were left on
+ * this device, not at all if nothing has changed since. `onSettled` fires whenever it comes to
+ * rest (to fit the view; `first`: for the first time;
+ * `drawn`: the dots were seen moving there).
  */
 export function useForceLayout(options: {
   enabled: boolean;
@@ -78,9 +91,10 @@ export function useForceLayout(options: {
   edges: readonly KmFlowEdge[];
   settings: ForceSettings;
   setNodes: (update: (prev: KmFlowNode[]) => KmFlowNode[]) => void;
-  onSettled?: (first: boolean) => void;
+  remember?: boolean;
+  onSettled?: (first: boolean, drawn: boolean) => void;
 }): ForceLayout {
-  const { enabled, nodes, edges, settings, setNodes } = options;
+  const { enabled, nodes, edges, settings, setNodes, remember = false } = options;
   const sim = useRef<Simulation<SimNode, SimLink> | null>(null);
   const byId = useRef(new Map<string, SimNode>());
   const held = useRef(new Set<string>());
@@ -89,6 +103,50 @@ export function useForceLayout(options: {
   useEffect(() => {
     onSettled.current = options.onSettled;
   });
+
+  /** What the running layout is for (layoutKey), and the settle fired for one that needed no steps. */
+  const key = useRef('');
+  const settleFrame = useRef(0);
+  const save = useCallback(
+    (at: ReadonlyMap<string, SimNode>, settledKey: string | null) => {
+      if (!remember || at.size === 0) return;
+      writeLayout({
+        key: settledKey,
+        at: new Map([...at].map(([id, n]) => [id, { x: n.x ?? 0, y: n.y ?? 0 }])),
+      });
+    },
+    [remember],
+  );
+  /** The dots have come to rest. */
+  const settle = useCallback(
+    (drawn: boolean) => {
+      // An empty canvas (data not there yet) isn't the first settle.
+      if (byId.current.size === 0) return;
+      save(byId.current, key.current);
+      const first = !settled.current;
+      settled.current = true;
+      onSettled.current?.(first, drawn);
+    },
+    [save],
+  );
+  /** Puts the dots on the canvas where the simulation has them. */
+  const place = useCallback(() => {
+    setNodes((prev) => {
+      let moved = false as boolean; // set inside the map below
+      const next = prev.map((n) => {
+        const s = byId.current.get(n.id);
+        if (!s || s.x === undefined || s.y === undefined) return n;
+        if (held.current.has(n.id)) return n; // React Flow moves it
+        // Under half a unit isn't worth a render (the phone draws this too).
+        if (Math.abs(s.x - n.position.x) < 0.5 && Math.abs(s.y - n.position.y) < 0.5) {
+          return n;
+        }
+        moved = true;
+        return { ...n, position: { x: s.x, y: s.y } };
+      });
+      return moved ? next : prev; // nothing moved: no re-render at all
+    });
+  }, [setNodes]);
 
   // Start and stop.
   useEffect(() => {
@@ -108,39 +166,24 @@ export function useForceLayout(options: {
         if (frame !== 0) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
-          setNodes((prev) => {
-            let moved = false as boolean; // set inside the map below
-            const next = prev.map((n) => {
-              const s = byId.current.get(n.id);
-              if (!s || s.x === undefined || s.y === undefined) return n;
-              if (held.current.has(n.id)) return n; // React Flow moves it
-              // Under half a unit isn't worth a render (the phone draws this too).
-              if (Math.abs(s.x - n.position.x) < 0.5 && Math.abs(s.y - n.position.y) < 0.5) {
-                return n;
-              }
-              moved = true;
-              return { ...n, position: { x: s.x, y: s.y } };
-            });
-            return moved ? next : prev; // nothing moved: no re-render at all
-          });
+          place();
         });
       })
       .on('end', () => {
-        // An empty canvas (data not there yet) isn't the first settle.
-        if (simulation.nodes().length === 0) return;
-        const first = !settled.current;
-        settled.current = true;
-        onSettled.current?.(first);
+        settle(true);
       });
     sim.current = simulation;
     return () => {
       simulation.stop();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(settleFrame.current);
+      // Left before they came to rest: go on from here next time.
+      if (simulation.alpha() >= simulation.alphaMin()) save(byId.current, null);
       sim.current = null;
       byId.current = new Map();
       settled.current = false;
     };
-  }, [enabled, setNodes]);
+  }, [enabled, place, settle, save]);
 
   // The dots and links (by identity, size and link structure, not position).
   const nodeKey = nodes.map((n) => `${n.id}:${String(n.data.radius)}`).join('|');
@@ -148,6 +191,9 @@ export function useForceLayout(options: {
   useEffect(() => {
     const simulation = sim.current;
     if (!simulation) return;
+    cancelAnimationFrame(settleFrame.current); // not at rest after all
+    const opening = byId.current.size === 0 && nodes.length > 0;
+    const saved = opening && remember ? readLayout() : null;
     const next = new Map<string, SimNode>();
     for (const n of nodes) {
       const known = byId.current.get(n.id);
@@ -156,8 +202,9 @@ export function useForceLayout(options: {
         known.r = n.data.radius;
         next.set(n.id, known);
       } else {
-        // A new dot starts where the canvas has it, give or take a hair.
-        const start = offRow(n.position, next.size);
+        // On opening, a dot starts where it was left, or beside a linked one that was
+        // there. Otherwise where the canvas has it, give or take a hair.
+        const start = saved?.at.get(n.id) ?? offRow(besideLinked(n, edges, saved?.at), next.size);
         next.set(n.id, { id: n.id, r: n.data.radius, ...start });
       }
     }
@@ -177,7 +224,26 @@ export function useForceLayout(options: {
       forceLink<SimNode, SimLink>(links).id((d) => d.id),
     );
     applyForces(simulation, settings);
-    if (simNodes.length > 0) simulation.alpha(Math.max(simulation.alpha(), 0.6)).restart();
+    key.current = keyOf(nodes, edges, settings);
+    if (opening) {
+      simulation.stop();
+      const known = saved !== null && simNodes.every((n) => saved.at.has(n.id));
+      if (known && saved.key === key.current) simulation.alpha(0);
+      else {
+        simulation.alpha(known ? 0.3 : 1);
+        warmUp(simulation);
+      }
+      place();
+      if (simulation.alpha() >= simulation.alphaMin()) simulation.restart();
+      // After this round of effects (a reveal is asked for in it) and with the dots in place.
+      else {
+        settleFrame.current = requestAnimationFrame(() => {
+          settle(false);
+        });
+      }
+    } else if (simNodes.length > 0) {
+      simulation.alpha(Math.max(simulation.alpha(), 0.6)).restart();
+    }
     // Positions and settings are read inside; the keys above say when to run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, nodeKey, edgeKey]);
@@ -187,8 +253,14 @@ export function useForceLayout(options: {
   useEffect(() => {
     const simulation = sim.current;
     if (!simulation) return;
+    const tuned = keyOf(nodes, edges, { centerForce, repelForce, linkForce, linkDistance });
+    if (tuned === key.current) return; // on opening: already in use
+    key.current = tuned;
+    cancelAnimationFrame(settleFrame.current);
     applyForces(simulation, { centerForce, repelForce, linkForce, linkDistance });
     simulation.alpha(Math.max(simulation.alpha(), 0.4)).restart();
+    // Only the forces: a change of dots or links is taken in above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [centerForce, repelForce, linkForce, linkDistance]);
 
   const moving = useCallback(() => {
@@ -208,6 +280,7 @@ export function useForceLayout(options: {
         s.fx = position.x;
         s.fy = position.y;
       }
+      cancelAnimationFrame(settleFrame.current);
       simulation.alphaTarget(0.3).restart();
     },
     release: () => {
@@ -225,6 +298,42 @@ export function useForceLayout(options: {
   };
 }
 
+const keyOf = (
+  nodes: readonly KmFlowNode[],
+  edges: readonly KmFlowEdge[],
+  s: ForceSettings,
+): string =>
+  layoutKey(
+    nodes.map((n) => ({ id: n.id, radius: n.data.radius })),
+    edges,
+    [s.centerForce, s.repelForce, s.linkForce, s.linkDistance],
+  );
+
+/** Where a dot that was not there last time starts: at one it is linked with, if any was. */
+function besideLinked(
+  node: KmFlowNode,
+  edges: readonly KmFlowEdge[],
+  known: ReadonlyMap<string, { x: number; y: number }> | undefined,
+): { x: number; y: number } {
+  if (!known) return node.position;
+  for (const e of edges) {
+    if (e.source !== node.id && e.target !== node.id) continue;
+    const at = known.get(e.source === node.id ? e.target : e.source);
+    if (at) return at;
+  }
+  return node.position;
+}
+
+/** Steps without drawing, until it rests or the time is up. */
+export function warmUp(
+  simulation: Pick<Simulation<SimNode, SimLink>, 'alpha' | 'alphaMin' | 'tick'>,
+  now: () => number = () => performance.now(),
+): void {
+  const end = now() + WARM_UP_MS;
+  while (simulation.alpha() >= simulation.alphaMin() && now() < end) simulation.tick(WARM_UP_BATCH);
+}
+
+/** Changing these, or the decays above: raise FORCES_VERSION in layoutMemory.ts. */
 function applyForces(simulation: Simulation<SimNode, SimLink>, s: ForceSettings): void {
   const link = simulation.force<ForceLink<SimNode, SimLink>>('link');
   link

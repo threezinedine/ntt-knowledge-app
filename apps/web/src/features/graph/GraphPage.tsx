@@ -591,9 +591,10 @@ function GraphCanvas() {
     edges,
     settings,
     setNodes,
+    remember: true,
     // At rest: back on the revealed node (it moved while settling), or
     // (the first time) the whole graph, unless the user already took the view elsewhere.
-    onSettled: (first) => {
+    onSettled: (first, drawn) => {
       const follow = followId.current;
       followId.current = null;
       const path = followPath.current;
@@ -603,7 +604,8 @@ function GraphCanvas() {
       } else if (follow !== null) {
         void flow.fitView({ nodes: [{ id: follow }], maxZoom: 1.5, duration: 300 }).then(keepView);
       } else if (first && !userMoved.current) {
-        void flow.fitView({ ...fitViewOptions, duration: 300 });
+        // Nothing was seen moving: no glide either, the graph just opens fitted.
+        void flow.fitView(drawn ? { ...fitViewOptions, duration: 300 } : fitViewOptions);
       }
     },
   });

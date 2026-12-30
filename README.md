@@ -122,8 +122,9 @@ The home screen shows all notes as dots on a 2D canvas.
 
 - **Dots arrange themselves.** Links pull the notes they join together, every dot pushes
   the others away, a light pull keeps the graph centred, and dots never overlap. Drag a
-  dot and its neighbours follow; let go and the graph settles again. Nothing is saved
-  as the graph moves, so it never counts as a change to push.
+  dot and its neighbours follow; let go and the graph settles again. The
+  graph opens the way it was left on this device (and makes room for what is new since); that is never synced, so it doesn't
+  count as a change to push.
 - **Or arrange them by hand**: turn _Arrange automatically_ off in the graph settings.
   Then dots stay where you put them and positions are saved; dragging a dot gently
   pushes nearby dots aside, and they settle back once you move on.
@@ -155,8 +156,7 @@ The home screen shows all notes as dots on a 2D canvas.
 - **Centre dots stand out**: the best-linked notes get a ring and a glow. Choose how many
   in the graph settings (5 at first, 0 for none).
 - **The view is kept**: coming back to the graph (from a note, say) shows it zoomed and
-  panned as you left it. Only the view is kept: with automatic arranging on, the dots
-  may still have moved.
+  panned as you left it.
 - A minimap, zoom controls and _Fit to screen_ (`Shift+1`).
 - **Graph settings** (gear button): dot sizes, shading, text size and strength of node and link
   names, line thickness, arrows on/off, wikilinks on/off (drawn as faint dashed lines:
