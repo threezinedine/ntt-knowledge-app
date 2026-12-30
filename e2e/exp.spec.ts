@@ -110,9 +110,9 @@ test.describe('fields and levels', () => {
       'Fields beside the editor: the desktop layout (a phone has them on a tab).',
     );
     const tag = await api.createTag('Rust');
-    // 80 notes, two of them deep: as much as two can count, and it takes three.
+    // 80 notes, two with 5 Whys and one with text: it takes three and two.
     for (let i = 0; i < 80; i++) {
-      const content = i < 2 ? 'word '.repeat(40) : '';
+      const content = i < 1 ? 'word '.repeat(40) : '';
       const { id } = await api.createNode({ title: `R${i}`, tagIds: [tag.id], content });
       if (i >= 2) continue;
       const answered = (question: string, children: unknown[] = []) => ({
@@ -147,7 +147,7 @@ test.describe('fields and levels', () => {
       'Still needed: ~20 words (in a note with little yet) · 5 Whys 3 deep ×1 (in a note with little yet)',
     );
     await expect(row).toHaveAccessibleDescription(
-      /stands still at 300.*Saved up for then: 584 EXP/,
+      /stands still at 300.*Saved up for then: 582 EXP/,
     );
 
     // Text alone isn't enough.
@@ -158,7 +158,7 @@ test.describe('fields and levels', () => {
     );
     await expect(row).toContainText('Lv 3');
 
-    // Now the 5 Whys too: 35 more, and 929 EXP is level 6.
+    // Now the 5 Whys too: 35 more, and 927 EXP is level 6.
     await page.getByRole('button', { name: 'Open 5 Whys' }).click();
     const dialog = page.getByRole('dialog', { name: /^5 Whys:/ });
     await dialog.getByRole('button', { name: /First look/ }).click();
@@ -172,7 +172,7 @@ test.describe('fields and levels', () => {
     await dialog.getByRole('button', { name: 'Save changes' }).click();
     const cheer = page.getByRole('status').filter({ hasText: 'Breakthrough!' });
     await expect(cheer).toContainText('Rust broke through to level 6');
-    await expect(row).toContainText('929/1050');
+    await expect(row).toContainText('927/1050');
     await expect(row.getByTestId('field-alert')).toHaveCount(0);
   });
 
@@ -191,7 +191,7 @@ test.describe('fields and levels', () => {
     await expect(row).toContainText('300/300');
     await expect(lacks).toHaveCount(0);
     await row.getByTestId('field-alert').tap();
-    await expect(lacks).toContainText('Still needed: ~100 words (3+ notes)');
+    await expect(lacks).toContainText('Still needed: ~40 words (2+ notes)');
     await row.getByTestId('field-alert').tap();
     await expect(lacks).toHaveCount(0);
   });

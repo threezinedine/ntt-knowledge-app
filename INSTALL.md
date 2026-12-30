@@ -161,20 +161,20 @@ the database (`/data/level-config.json` in Docker), edit it and restart.
 | `bottlenecks`          | every third level      | Levels a field can't leave without this much EXP from text and from 5 Whys           |
 
 `bottlenecks` is a list such as
-`[{ "level": 3, "content": 5, "whys": 25, "notes": 3 }]`, in order of level: the EXP
+`[{ "level": 3, "content": 2, "whys": 28, "notes": 3 }]`, in order of level: the EXP
 needed from text and from 5 Whys, and the notes to spread them over (1 if left out): each note
 counts for no more than its share of either, rounded up. It is taken as it is; `[]` turns bottlenecks off. Left out, they are
 worked out from the rest of the table: 10% of the next level's EXP at level 3, 20% at level
-6, up to half from level 15 on; 15% of it from text, the rest from 5 Whys (all from one of
+6, up to half from level 15 on; 5% of it from text, the rest from 5 Whys (all from one of
 them if the other earns nothing), over at least as many notes as the level's number. With the default table:
 
 | Stuck at level | Text EXP | 5 Whys EXP |
 | -------------- | -------- | ---------- |
-| 3              | 5        | 25         |
-| 6              | 32       | 178        |
-| 9              | 101      | 574        |
-| 12             | 234      | 1326       |
-| 15             | 450      | 2550       |
+| 3              | 2        | 28         |
+| 6              | 11       | 199        |
+| 9              | 34       | 641        |
+| 12             | 78       | 1482       |
+| 15             | 150      | 2850       |
 
 Missing keys use the defaults. An app built before the two link keys existed can't read the
 table of a newer hub and counts with the defaults, and one older than 1.5 knows no

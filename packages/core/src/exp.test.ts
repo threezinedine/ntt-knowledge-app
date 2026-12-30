@@ -175,11 +175,11 @@ describe('expSnapshot', () => {
 describe('bottlenecks', () => {
   it('come every third level and ask for more depth each time, half of it all in the end', () => {
     expect(bottlenecks(DEFAULT_LEVEL_CONFIG).slice(0, 5)).toEqual([
-      { level: 3, content: 5, whys: 25, notes: 3 }, // 10% of 300
-      { level: 6, content: 32, whys: 178, notes: 6 }, // 20% of 1050
-      { level: 9, content: 101, whys: 574, notes: 9 }, // 30% of 2250
-      { level: 12, content: 234, whys: 1326, notes: 12 }, // 40% of 3900
-      { level: 15, content: 450, whys: 2550, notes: 15 }, // 50% of 6000
+      { level: 3, content: 2, whys: 28, notes: 3 }, // 10% of 300
+      { level: 6, content: 11, whys: 199, notes: 6 }, // 20% of 1050
+      { level: 9, content: 34, whys: 641, notes: 9 }, // 30% of 2250
+      { level: 12, content: 78, whys: 1482, notes: 12 }, // 40% of 3900
+      { level: 15, content: 150, whys: 2850, notes: 15 }, // 50% of 6000
     ]);
     const l18 = bottlenecks(DEFAULT_LEVEL_CONFIG)[5];
     expect((l18?.content ?? 0) + (l18?.whys ?? 0)).toBe(4275); // still 50%
@@ -224,23 +224,23 @@ describe('fieldProgress', () => {
   });
 
   it('stands still there, however many notes are listed, says what is missing and keeps the rest', () => {
-    expect(at(1097, [2], [])).toEqual({
+    expect(at(1097, [], [])).toEqual({
       exp: 300,
       level: 3,
       levelStartExp: 150,
       nextLevelExp: 300,
-      // 3 EXP of text is 60 words, 2 EXP a note; 25 of 5 Whys is 9 a note.
-      bottleneck: { words: 60, wordNotes: 2, chains: 3, chainNotes: 3, saved: 797 },
+      // 2 EXP of text is 40 words, 1 EXP a note; 28 of 5 Whys is 10 a note.
+      bottleneck: { words: 40, wordNotes: 2, chains: 3, chainNotes: 3, saved: 797 },
     });
   });
 
   it('needs both text and 5 Whys', () => {
-    expect(at(1097, times(3, 50), [9, 9]).bottleneck).toMatchObject({ words: 0, chains: 1 });
-    expect(at(1097, [2, 2], times(3, 200)).bottleneck).toMatchObject({ words: 20, chains: 0 });
+    expect(at(1097, times(3, 50), [10, 10]).bottleneck).toMatchObject({ words: 0, chains: 1 });
+    expect(at(1097, [2], times(3, 200)).bottleneck).toMatchObject({ words: 20, chains: 0 });
   });
 
   it('jumps several levels once through, up to the next one', () => {
-    expect(at(1097, [2, 2, 1], [9, 9, 9])).toMatchObject({
+    expect(at(1097, [1, 1], [10, 10, 10])).toMatchObject({
       level: 6,
       exp: 1050,
       bottleneck: { saved: 47 },

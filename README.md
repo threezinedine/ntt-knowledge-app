@@ -194,9 +194,10 @@ fields with a progress bar; parents include everything under them.
   field stops until it is deep enough: it needs EXP from its notes' text **and** from their
   5 Whys, more of both each time (together 10% of the next level's EXP at level 3, up to
   half of it from level 15), spread over at least as many notes as the level's number (6 at
-  level 6), as one note counts only up to its share. A red "!" marks a stuck field; point at
-  it (or tap it) to see what is still missing. EXP earned meanwhile is kept, so breaking
-  through can bring several levels at once.
+  level 6), as one note counts only up to its share. Nearly all of it comes from 5 Whys; the
+  text only needs a little. A red "!" marks a stuck field; point at it (or tap it) to see
+  what is still missing. EXP earned meanwhile is kept, so breaking through can bring several
+  levels at once.
 - Reaching a new level shows a short celebration.
 - The numbers (EXP per note, bonuses, level thresholds) are set on the hub and handed to
   every device; see [INSTALL.md](INSTALL.md#fields-and-levels-table).

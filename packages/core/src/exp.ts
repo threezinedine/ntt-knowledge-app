@@ -156,11 +156,8 @@ const BOTTLENECK_EVERY = 3;
 const DEPTH_SHARE_STEP = 0.1;
 /** ...until depth weighs as much as listing notes and links. */
 const MAX_DEPTH_SHARE = 0.5;
-/**
- * The text's part of it; 5 Whys are the rest. Small, as an answer of a line or
- * two is worth as much as hundreds of words: this asks about the same effort of both.
- */
-const CONTENT_SHARE = 0.15;
+/** The text's part of it: a little, as understanding shows in the 5 Whys, which are the rest. */
+const CONTENT_SHARE = 0.05;
 
 /**
  * The levels a field gets stuck at: the config's own, or every third one,
