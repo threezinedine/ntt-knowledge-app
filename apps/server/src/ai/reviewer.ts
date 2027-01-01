@@ -1,9 +1,11 @@
 import {
-  AI_REVIEW_PICKS,
+  AI_REVIEW_DAILY_PICKS,
+  AI_REVIEW_MAX_ASKED,
   AI_REVIEW_PROBLEMS,
   fullName,
   idSchema,
   snapshotSchema,
+  type AiReviewAnswer,
   type AiReviewProblem,
   type LevelConfig,
 } from '@km/core';
@@ -35,7 +37,7 @@ const stateSchema = z.object({
   /** The day it is about, by the server's clock. */
   day: z.string(),
   /** Picks still to do that day. */
-  left: z.array(z.enum(AI_REVIEW_PICKS)),
+  left: z.array(z.enum(AI_REVIEW_DAILY_PICKS)),
   /** The notes reviewed that day. */
   done: z.array(idSchema),
   problem: z.enum(AI_REVIEW_PROBLEMS).nullable(),
@@ -49,15 +51,19 @@ const stateSchema = z.object({
 });
 type State = z.infer<typeof stateSchema>;
 
-function readState(settings: SettingsRepository): State | null {
-  const raw = settings.get(STATE_KEY);
+const ASKED_KEY = 'aiReviewAsked';
+const askedSchema = z.object({ day: z.string(), calls: z.number().int() });
+
+function readStored<T>(settings: SettingsRepository, key: string, schema: z.ZodType<T>): T | null {
+  const raw = settings.get(key);
   if (raw === undefined) return null;
   try {
-    return stateSchema.parse(JSON.parse(raw));
+    return schema.parse(JSON.parse(raw));
   } catch {
     return null;
   }
 }
+const readState = (settings: SettingsRepository) => readStored(settings, STATE_KEY, stateSchema);
 
 /** Why the last run stopped short, for the devices to show. */
 export const lastProblem = (settings: SettingsRepository): AiReviewProblem | null =>
@@ -93,6 +99,7 @@ export interface AiReviewerOptions {
  * newest version (see pick.ts). A server that was off at that hour catches up
  * later that day. Every request is written down before it is sent, so neither
  * restarts nor a full disk can make a day cost more than `MAX_CALLS`.
+ * `ask` reviews one note at once, up to `AI_REVIEW_MAX_ASKED` a day.
  */
 export function createAiReviewer(options: AiReviewerOptions) {
   const { db, hub, reviews, settings, provider, service, levelConfig, hour, language } = options;
@@ -125,7 +132,7 @@ export function createAiReviewer(options: AiReviewerOptions) {
     else if (at.getHours() >= hour) {
       state = {
         day,
-        left: [...AI_REVIEW_PICKS],
+        left: [...AI_REVIEW_DAILY_PICKS],
         done: [],
         problem: null,
         calls: 0,
@@ -219,6 +226,56 @@ export function createAiReviewer(options: AiReviewerOptions) {
     }
   }
 
+  async function reviewAsked(nodeId: string): Promise<AiReviewAnswer> {
+    const none = (problem: AiReviewAnswer['problem']): AiReviewAnswer => ({
+      review: null,
+      problem,
+    });
+    const latest = await hub.snapshot();
+    if (!latest) return none('notPushed');
+    const snapshot = snapshotSchema.parse(JSON.parse(latest.json));
+    const note = readMaterial(snapshot, levelConfig).find((n) => n.node.id === nodeId);
+    if (!note) {
+      const there = snapshot.tables.nodes.some((n) => n.id === nodeId && n.deleted_at === null);
+      return none(there ? 'empty' : 'notPushed');
+    }
+    const day = dayOf(new Date(now()));
+    const stored = readStored(settings, ASKED_KEY, askedSchema);
+    const calls = stored?.day === day ? stored.calls : 0;
+    if (calls >= AI_REVIEW_MAX_ASKED) return none('limit');
+    if (stopped()) return none('unreachable');
+    // First: a request that can't be written down isn't sent.
+    settings.set(ASKED_KEY, JSON.stringify({ day, calls: calls + 1 }));
+    let text: string;
+    try {
+      text = await provider.complete(buildReviewPrompt(note, language), stopping.signal);
+    } catch (error) {
+      const problem = error instanceof AiError ? error.problem : 'answer';
+      if (!stopped()) log?.warn({ err: error, problem }, 'AI review failed (asked for)');
+      return none(problem);
+    }
+    const review = reviews.add({
+      nodeId,
+      nodeTitle: fullName(note.node),
+      pick: 'asked',
+      text: text.slice(0, MAX_REVIEW),
+      model: provider.model,
+      version: latest.head.version,
+      fingerprint: note.fingerprint,
+    });
+    return { review, problem: null };
+  }
+
+  /** On their way, by note: asking again meanwhile waits for the same one. */
+  const asked = new Map<string, Promise<AiReviewAnswer>>();
+  const ask = (nodeId: string): Promise<AiReviewAnswer> => {
+    const waiting = asked.get(nodeId);
+    if (waiting) return waiting;
+    const answer = reviewAsked(nodeId).finally(() => asked.delete(nodeId));
+    asked.set(nodeId, answer);
+    return answer;
+  };
+
   const tick = (): Promise<void> => {
     // Cleared in `finally` (always later): runDue may be over before it is stored here.
     running ??= runDue().finally(() => {
@@ -229,6 +286,8 @@ export function createAiReviewer(options: AiReviewerOptions) {
 
   return {
     tick,
+    /** Reviews one note now, as it is in the newest version. */
+    ask,
     start(): void {
       void tick();
       timer = setInterval(() => void tick(), TICK_MS);
@@ -238,7 +297,7 @@ export function createAiReviewer(options: AiReviewerOptions) {
     async stop(): Promise<void> {
       clearInterval(timer);
       stopping.abort();
-      await running;
+      await Promise.allSettled([running, ...asked.values()]);
     },
   };
 }

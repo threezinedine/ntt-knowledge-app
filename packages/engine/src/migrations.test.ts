@@ -210,3 +210,32 @@ describe('transaction', () => {
     expect(calls).toEqual(['BEGIN IMMEDIATE']);
   });
 });
+
+describe('migration 16 (reviews can be asked for)', () => {
+  it('keeps the reviews there are, and takes the new kind', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('PRAGMA foreign_keys = ON;');
+    for (const sql of migrations.slice(0, 15)) db.exec(sql);
+    const add = (id: string, pick: string) =>
+      db
+        .prepare(
+          `INSERT INTO ai_reviews
+             (id, node_id, node_title, pick, text, model, version, fingerprint, created_at)
+             VALUES (?, 'n', 'N', ?, 'text', 'm', 3, 'f', 9)`,
+        )
+        .run(id, pick);
+    add('a', 'stuck');
+    db.exec('PRAGMA user_version = 15;');
+    const before = db.prepare('SELECT * FROM ai_reviews').all();
+
+    migrate(db);
+
+    expect(db.prepare('SELECT * FROM ai_reviews').all()).toEqual(before);
+    const indexes = db
+      .prepare("SELECT name FROM pragma_index_list('ai_reviews') WHERE origin = 'c' ORDER BY name")
+      .all();
+    expect(indexes.map((i) => i.name)).toEqual(['ai_reviews_by_node', 'ai_reviews_by_time']);
+    add('b', 'asked');
+    expect(() => add('c', 'other')).toThrow(/CHECK/);
+  });
+});

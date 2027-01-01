@@ -215,7 +215,9 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
       case 'request': {
         const res = await handle({ method: msg.method, path: msg.path, body: msg.body });
         post({ type: 'response', id: msg.id, status: res.status, body: res.body });
-        if (msg.method !== 'GET' && res.status < 300) post({ type: 'changed' });
+        // Asking the hub's AI for a review writes nothing here.
+        const writes = msg.method !== 'GET' && msg.path !== '/ai-reviews';
+        if (writes && res.status < 300) post({ type: 'changed' });
         return;
       }
       case 'export': {

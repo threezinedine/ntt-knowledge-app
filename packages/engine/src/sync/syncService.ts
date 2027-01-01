@@ -3,6 +3,7 @@ import {
   SNAPSHOT_FORMAT,
   snapshotSchema,
   type ApiErrorReason,
+  type AiReviewAnswer,
   type DeviceAiReviews,
   type HubVersion,
   type HubVersionInfo,
@@ -424,6 +425,11 @@ export function createSyncService({
     }
   }
 
+  /** Has the hub's AI review one note, as it was last pushed. Changes nothing here. */
+  async function askAiReview(nodeId: string): Promise<AiReviewAnswer> {
+    return client(requireLink()).askAiReview(nodeId);
+  }
+
   /** The hub's kept versions, newest first. */
   async function versions(): Promise<HubVersionList> {
     return { versions: await client(requireLink()).versions() };
@@ -457,6 +463,7 @@ export function createSyncService({
   return {
     status,
     aiReviews,
+    askAiReview,
     probe,
     connect,
     push,

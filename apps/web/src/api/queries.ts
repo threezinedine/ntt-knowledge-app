@@ -1,5 +1,6 @@
 import { liveWikilinks, titleKey } from '@km/core';
 import type {
+  AiReviewAnswer,
   NodeExp,
   CreateEdgeInput,
   CreateNodeInput,
@@ -22,7 +23,9 @@ import type {
 import { useEffect, useRef } from 'react';
 import {
   keepPreviousData,
+  type MutationState,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -126,6 +129,8 @@ export const useSyncStatus = (enabled = true) =>
 const wikilinkTargets = (content: string): string =>
   [...new Set(liveWikilinks(content).map((l) => titleKey(l.target)))].sort().join('|');
 
+const ASK_AI_REVIEW = 'askAiReview';
+
 /** Shown after the reload that follows a pull (the page is rebuilt from the new data). */
 export const PULLED_NOTE_KEY = 'km.sync.pulledNote';
 
@@ -135,8 +140,10 @@ export const PULLED_NOTE_KEY = 'km.sync.pulledNote';
  */
 async function settleSaves(qc: QueryClient): Promise<boolean> {
   const saved = await flushAllAutosaves();
-  // This mutation counts itself.
-  for (let waited = 0; qc.isMutating() > 1 && waited < 5_000; waited += 50) {
+  // This mutation counts itself. An AI at work for minutes saves nothing here.
+  const predicate = (m: { options: { mutationKey?: readonly unknown[] } }) =>
+    m.options.mutationKey?.[0] !== ASK_AI_REVIEW;
+  for (let waited = 0; qc.isMutating({ predicate }) > 1 && waited < 5_000; waited += 50) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return saved;
@@ -299,7 +306,7 @@ export const useReview = (enabled: boolean) =>
     refetchInterval: 5 * 60_000,
   });
 
-/** The AI's reviews kept on the hub: every note's, or one note's. They come once a day. */
+/** The AI's reviews kept on the hub: every note's, or one note's. New ones come daily, or when asked for. */
 export const useAiReviews = (nodeId?: string) =>
   useQuery({
     queryKey: keys.aiReviews(nodeId),
@@ -308,6 +315,26 @@ export const useAiReviews = (nodeId?: string) =>
     refetchInterval: 10 * 60_000,
     retry: false,
   });
+
+/**
+ * Has the hub's AI review a note now. `last` is the latest time that was asked,
+ * also from before leaving the page and coming back: still at it, or how it ended.
+ */
+export function useAskAiReview(nodeId: string) {
+  const qc = useQueryClient();
+  const mutationKey = [ASK_AI_REVIEW, nodeId];
+  const ask = useMutation({
+    mutationKey,
+    meta: NOT_AN_EDIT,
+    mutationFn: () => api.askAiReview(nodeId),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.allAiReviews }),
+  });
+  const last = useMutationState({
+    filters: { mutationKey },
+    select: (m) => m.state as MutationState<AiReviewAnswer>,
+  }).at(-1);
+  return { ask: ask.mutate, last };
+}
 
 /** Fetched on every visit: saves that leave EXP alone still count as touching a field. */
 export const useStats = () =>

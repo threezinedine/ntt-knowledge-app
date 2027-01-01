@@ -73,7 +73,9 @@ the phone). Kept in the hub's own table `ai_reviews`, never in a version: a hub 
 would leave every device behind daily. Another AI must stay easy to swap: `AiProvider`
 (`ai/provider.ts`), one OpenAI-compatible implementation set by `KM_AI_*`; send no provider-specific
 options. The key lives only in the hub's `.env`; tests and e2e must never use it (`KM_AI_API_KEY: ''`
-in playwright.config.ts). `npm run dev` runs with `--no-ai`. Each request is written
+in playwright.config.ts). `npm run dev` runs with `--no-ai`. A note's page also has a **Review this note** button
+(`POST /api/hub/ai-reviews`, pick `asked`, `Alt+R`, the user asked for it): the pushed version, never the
+unpushed one; kept like the others, never written into the note; its own cap `AI_REVIEW_MAX_ASKED`. Each request is written
 down before it is sent (`MAX_CALLS` a day, restarts included): keep it so, every one costs money. Reviews use plain everyday words, technical terms only where needed
 (the user's wish; theirs are in English: `KM_AI_LANGUAGE=English` in the hub's `.env`). A note
 isn't sent again unchanged for 30 days (`fingerprint`).

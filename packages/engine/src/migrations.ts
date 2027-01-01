@@ -317,4 +317,26 @@ export const migrations: readonly string[] = [
   CREATE INDEX ai_reviews_by_node ON ai_reviews (node_id, created_at);
   CREATE INDEX ai_reviews_by_time ON ai_reviews (created_at);
   `,
+
+  /* 16: a review can be asked for on the note's page (pick 'asked'). SQLite
+        can't change a CHECK, so the table is made anew with its rows. */ `
+  ALTER TABLE ai_reviews RENAME TO ai_reviews_old;
+  CREATE TABLE ai_reviews (
+    id           TEXT PRIMARY KEY,
+    node_id      TEXT NOT NULL,
+    node_title   TEXT NOT NULL,
+    pick         TEXT NOT NULL CHECK (pick IN ('recent', 'stuck', 'random', 'asked')),
+    text         TEXT NOT NULL,
+    model        TEXT NOT NULL,
+    version      INTEGER NOT NULL,
+    fingerprint  TEXT NOT NULL,
+    created_at   INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO ai_reviews (id, node_id, node_title, pick, text, model, version, fingerprint, created_at)
+    SELECT id, node_id, node_title, pick, text, model, version, fingerprint, created_at
+    FROM ai_reviews_old;
+  DROP TABLE ai_reviews_old;
+  CREATE INDEX ai_reviews_by_node ON ai_reviews (node_id, created_at);
+  CREATE INDEX ai_reviews_by_time ON ai_reviews (created_at);
+  `,
 ];

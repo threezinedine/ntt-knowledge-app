@@ -1,4 +1,4 @@
-import type { AiReviewPick } from '@km/core';
+import type { AiReviewDailyPick } from '@km/core';
 import type { NoteMaterial } from './material.js';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -22,7 +22,7 @@ type Candidate = Pick<NoteMaterial, 'stuck' | 'touchedAt' | 'fingerprint' | 'ses
  * Never again what the AI has seen as it is, until 30 days have passed.
  */
 export function pickNote<T extends Candidate>(
-  pick: AiReviewPick,
+  pick: AiReviewDailyPick,
   notes: readonly T[],
   last: ReadonlyMap<string, LastReview>,
   taken: ReadonlySet<string>,

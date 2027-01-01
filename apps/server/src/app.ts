@@ -8,7 +8,7 @@ import type { Database } from './db/database.js';
 import { registerErrorHandler } from './http/errorHandler.js';
 import { createHostMatcher, registerHostGuard } from './http/hostGuard.js';
 import { registerHubRoutes, type HubOptions } from './http/routes/hubRoutes.js';
-import { registerAiReviewRoutes } from './http/routes/aiReviewRoutes.js';
+import { registerAiReviewRoutes, type AiOptions } from './http/routes/aiReviewRoutes.js';
 import { createAiReviewRepository } from './repositories/aiReviewRepository.js';
 import { createHubRepository } from './repositories/hubRepository.js';
 
@@ -31,8 +31,8 @@ export interface AppOptions {
   /** The address browsers should use (KM_PUBLIC_URL), shown on insecure addresses. */
   publicUrl?: string | undefined;
   hub?: HubOptions;
-  /** The AI reviews are on, from this hour of the day (ai/reviewer.ts makes them). */
-  ai?: { hour: number } | undefined;
+  /** The AI reviews are on (ai/reviewer.ts makes them). */
+  ai?: AiOptions | undefined;
 }
 
 /**

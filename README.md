@@ -252,9 +252,13 @@ bottleneck, and one at random. The AI gets the note's text and tags, its links w
 the notes they lead to, and its 5 Whys, and comments on what is right, wrong or missing.
 It only reviews: it changes nothing and there is no chat.
 
+To have a note reviewed at once, press **Review this note** on its page (`Alt+R`), up to 20
+times a day. That works for any note with text or 5 Whys, changed or not. You can leave the
+page while the AI is at work.
+
 The reviews show on the Review tab and on the note's own page, where older ones stay.
-Notes with neither text nor 5 Whys are skipped, and a note that hasn't changed isn't
-reviewed again for 30 days. The hub reads the newest version you pushed, so push to have
+Notes with neither text nor 5 Whys are skipped, and the daily review leaves a note that
+hasn't changed alone for 30 days. The hub reads the newest version you pushed, so push to have
 new work reviewed. The reviews stay on the hub, outside your graph, so they never cause
 changes to push.
 
@@ -307,6 +311,7 @@ or reset any binding, including two-step chords such as `Ctrl+K V`. Conflicts ar
 | Add link / add tag                              | `Alt+L` / `Alt+G`                                      |
 | 5 Whys / copy its prompt                        | `Alt+W` / `Alt+Shift+W`                                |
 | Copy link check prompt                          | `Alt+Shift+L`                                          |
+| Ask the AI to review this note                  | `Alt+R`                                                |
 | Next mode: edit, split, preview                 | `Alt+V` (or `Ctrl+K E` / `Ctrl+K V` / `Ctrl+K Ctrl+V`) |
 | Save now (also stops the browser's _Save page_) | `Ctrl+S`                                               |
 | Graph / Tags / Review / Statistics              | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`                  |

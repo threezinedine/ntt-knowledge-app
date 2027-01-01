@@ -1,7 +1,9 @@
 import {
+  aiReviewAnswerSchema,
   aiReviewListSchema,
   HUB_APP,
   SNAPSHOT_FORMAT,
+  type AiReviewAnswer,
   type AiReviewList,
   type ApiErrorBody,
   type ApiErrorReason,
@@ -19,6 +21,8 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 const HEAD_TIMEOUT_MS = 5_000;
 const TRANSFER_TIMEOUT_MS = 120_000;
+/** An AI thinks for minutes at worst; the hub gives up after four. */
+const AI_TIMEOUT_MS = 270_000;
 
 /**
  * Talks to the hub from this device's engine. The hub has no sign-in (it is
@@ -103,6 +107,15 @@ export class HubClient {
     const list = aiReviewListSchema.safeParse(answer);
     if (!list.success) throw hubError('HUB_INCOMPATIBLE', 'The hub sent unreadable reviews');
     return list.data;
+  }
+
+  /** Has the hub's AI review one note now; the answer comes when it is done. */
+  async askAiReview(nodeId: string): Promise<AiReviewAnswer> {
+    const answer = aiReviewAnswerSchema.safeParse(
+      await this.call<unknown>('POST', '/api/hub/ai-reviews', { nodeId }, AI_TIMEOUT_MS),
+    );
+    if (!answer.success) throw hubError('HUB_INCOMPATIBLE', 'The hub sent an unreadable review');
+    return answer.data;
   }
 
   /** Raw: one kept version's snapshot, checked by the caller (against the list's hash). */

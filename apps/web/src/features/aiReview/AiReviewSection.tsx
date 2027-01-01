@@ -6,7 +6,8 @@ import { newestDay } from './newestDay';
 
 /**
  * The Review tab's AI reviews: the newest day's, and the older ones on
- * demand. The hub makes them once a day on its own; here they are only read.
+ * demand. The hub makes them daily, or when asked on a note's page; here
+ * they are only read.
  * Nothing at all without a hub that knows them.
  */
 export function AiReviewSection() {

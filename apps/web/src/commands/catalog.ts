@@ -233,6 +233,14 @@ export const COMMANDS = [
     when: 'cmdWhen.node',
   },
   {
+    id: 'km.node.aiReview',
+    title: 'cmd.aiReview',
+    category: 'cmdCategory.node',
+    keys: ['Alt+R'],
+    macKeys: ['Ctrl+Alt+R'],
+    when: 'cmdWhen.node',
+  },
+  {
     id: 'km.node.delete',
     title: 'cmd.deleteNode',
     category: 'cmdCategory.node',

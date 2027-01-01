@@ -173,8 +173,10 @@ OpenRouter `https://openrouter.ai/api/v1`, a local Ollama `http://localhost:1143
 any text as the key; from Docker, a service on the host itself is
 `http://host.docker.internal:11434/v1`, which on Linux also needs an `extra_hosts` line in
 `compose.yaml`). When a review fails, the Review tab says why, and the hub tries again an
-hour later, or as soon as it starts with other AI settings. It sends at most 8 requests a
-day, failed ones included (changing the address, model or key starts the count again).
+hour later, or as soon as it starts with other AI settings. Those daily
+reviews take at most 8 requests a day, failed ones included (changing the address, model or
+key starts the count again). Reviews asked for on a note's page come on top: at most 20 a
+day, whatever the settings.
 
 ## Fields and levels table
 

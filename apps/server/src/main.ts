@@ -34,10 +34,17 @@ const app = await buildApp({
   levelConfig: level.config,
   publicUrl: config.KM_PUBLIC_URL,
   hub: { keepVersions: config.KM_HUB_KEEP_VERSIONS },
-  ai: aiKey === undefined ? undefined : { hour: config.KM_AI_REVIEW_HOUR },
+  ai:
+    aiKey === undefined
+      ? undefined
+      : {
+          hour: config.KM_AI_REVIEW_HOUR,
+          // Made below (it logs through the app), before the app listens.
+          ask: (nodeId) => reviewer?.ask(nodeId) ?? Promise.reject(new Error('No AI reviewer')),
+        },
 });
 const ctx = { db, now: Date.now, newId };
-const reviewer =
+const reviewer: ReturnType<typeof createAiReviewer> | null =
   aiKey === undefined
     ? null
     : createAiReviewer({

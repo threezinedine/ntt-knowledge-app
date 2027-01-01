@@ -1,4 +1,9 @@
-import { levelConfigSchema, type AiReviewList, type DeviceAiReviews } from '@km/core';
+import {
+  levelConfigSchema,
+  type AiReviewAnswer,
+  type AiReviewList,
+  type DeviceAiReviews,
+} from '@km/core';
 import { createSettingsRepository } from '@km/engine';
 import { createTestApp as createDevice, type TestApp as Device } from '@km/engine/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,7 +26,7 @@ let answer: (prompt: AiPrompt) => string;
 let hang: (() => void) | null;
 
 beforeEach(async () => {
-  hub = await createTestApp({ ai: { hour: 6 } });
+  hub = await createTestApp({ ai: { hour: 6, ask: (id) => reviewer().ask(id) } });
   online = true;
   const toHub = injectFetch(() => hub.app);
   device = await createDevice({
@@ -346,6 +351,98 @@ describe('the daily AI review', () => {
     clock = new Date(2026, 4, 30, 7).getTime(); // before the last run's day
     await r.tick();
     expect(asked).toHaveLength(2);
+  });
+});
+
+describe('a review asked for on a note’s page', () => {
+  const ask = (nodeId: string) =>
+    device.request<AiReviewAnswer>('POST', '/api/ai-reviews', { nodeId });
+
+  it('reviews that note at once, as last pushed, and keeps it; the note stays as it is', async () => {
+    const a = await node('A', 'old text');
+    await node('B', 'text');
+    await push();
+    await device.request('PATCH', `/api/nodes/${a}`, { content: 'new text' });
+    const before = (await device.request('GET', `/api/nodes/${a}`)).body;
+
+    const { status, body } = await ask(a);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      problem: null,
+      review: { nodeId: a, pick: 'asked', version: 1, text: '## Overall\nFine.' },
+    });
+    expect(asked[0]?.user).toContain('old text');
+    expect((await onDevice(`?nodeId=${a}`))?.reviews).toEqual([body.review]);
+    expect((await device.request('GET', `/api/nodes/${a}`)).body).toEqual(before);
+
+    await ask(a); // again, though nothing changed: it was asked for
+    expect((await onDevice(`?nodeId=${a}`))?.reviews).toHaveLength(2);
+
+    // The daily run counts it as reviewed, and isn't used up by it.
+    await reviewer().tick();
+    expect(
+      (await list()).reviews.filter((r) => r.pick !== 'asked').map((r) => r.nodeTitle),
+    ).toEqual(['B']);
+  });
+
+  it('says why there is none, without asking the AI', async () => {
+    const empty = await node('Empty');
+    expect((await ask(empty)).body).toEqual({ review: null, problem: 'notPushed' });
+    await push();
+    expect((await ask(empty)).body).toEqual({ review: null, problem: 'empty' });
+    const later = await node('Later', 'text');
+    expect((await ask(later)).body).toEqual({ review: null, problem: 'notPushed' });
+    expect(asked).toHaveLength(0);
+
+    await push();
+    answer = () => {
+      throw new AiError('balance', 'no credit');
+    };
+    expect((await ask(later)).body).toEqual({ review: null, problem: 'balance' });
+    expect((await list()).problem).toBeNull(); // that is the daily run's
+
+    const off = await createTestApp();
+    expect((await off.request('POST', '/api/hub/ai-reviews', { nodeId: later })).body).toEqual({
+      review: null,
+      problem: 'off',
+    });
+    expect((await off.request('POST', '/api/hub/ai-reviews', { nodeId: 'x' })).status).toBe(400);
+    await off.close();
+  });
+
+  it('twenty a day at most, failed ones and restarts included', async () => {
+    const a = await node('A', 'text');
+    await push();
+    for (let i = 0; i < 20; i++) {
+      answer = () => {
+        if (i % 2) throw new AiError('answer', 'nothing');
+        return 'Fine.';
+      };
+      await ask(a); // a new reviewer each time
+    }
+    expect((await ask(a)).body).toEqual({ review: null, problem: 'limit' });
+    expect(asked).toHaveLength(20);
+    clock += 24 * HOUR;
+    answer = () => 'Fine.';
+    expect((await ask(a)).body.problem).toBeNull();
+  });
+
+  it('pressed twice it is sent once; stopping drops it', async () => {
+    const a = await node('A', 'text');
+    await push();
+    let asking: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => (asking = resolve));
+    hang = asking;
+    const r = reviewer();
+    const both = Promise.all([r.ask(a), r.ask(a)]);
+    await started;
+    await r.stop();
+    expect(await both).toEqual([
+      { review: null, problem: 'unreachable' },
+      { review: null, problem: 'unreachable' },
+    ]);
+    expect(asked).toHaveLength(1);
+    expect((await list()).reviews).toEqual([]);
   });
 });
 

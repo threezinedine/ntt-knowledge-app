@@ -65,18 +65,21 @@ export function createAiReviewRepository({ db, now, newId }: RepoContext) {
       );
     },
 
-    add(review: Omit<AiReview, 'id' | 'createdAt'> & { fingerprint: string }): void {
+    add(review: Omit<AiReview, 'id' | 'createdAt'> & { fingerprint: string }): AiReview {
+      const { fingerprint, ...rest } = review;
+      const added = { ...rest, id: newId(), createdAt: now() };
       insert.run({
-        id: newId(),
+        id: added.id,
         node_id: review.nodeId,
         node_title: review.nodeTitle,
         pick: review.pick,
         text: review.text,
         model: review.model,
         version: review.version,
-        fingerprint: review.fingerprint,
-        ts: now(),
+        fingerprint,
+        ts: added.createdAt,
       });
+      return added;
     },
   };
 }
