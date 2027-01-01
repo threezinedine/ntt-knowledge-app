@@ -2,11 +2,14 @@ import { existsSync } from 'node:fs';
 import { hostname } from 'node:os';
 import fastifyStatic from '@fastify/static';
 import { DEFAULT_LEVEL_CONFIG, newId, type LevelConfig } from '@km/core';
+import { createSettingsRepository } from '@km/engine';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Database } from './db/database.js';
 import { registerErrorHandler } from './http/errorHandler.js';
 import { createHostMatcher, registerHostGuard } from './http/hostGuard.js';
 import { registerHubRoutes, type HubOptions } from './http/routes/hubRoutes.js';
+import { registerAiReviewRoutes } from './http/routes/aiReviewRoutes.js';
+import { createAiReviewRepository } from './repositories/aiReviewRepository.js';
 import { createHubRepository } from './repositories/hubRepository.js';
 
 export interface AppOptions {
@@ -28,6 +31,8 @@ export interface AppOptions {
   /** The address browsers should use (KM_PUBLIC_URL), shown on insecure addresses. */
   publicUrl?: string | undefined;
   hub?: HubOptions;
+  /** The AI reviews are on, from this hour of the day (ai/reviewer.ts makes them). */
+  ai?: { hour: number } | undefined;
 }
 
 /**
@@ -37,7 +42,8 @@ export interface AppOptions {
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 5 * 1024 * 1024 });
   const now = options.now ?? Date.now;
-  const hub = createHubRepository({ db: options.db, now, newId: options.newId ?? newId });
+  const ctx = { db: options.db, now, newId: options.newId ?? newId };
+  const hub = createHubRepository(ctx);
   const machineName = options.machineName ?? hostname();
   const allowedHost = createHostMatcher(options.allowedHosts ?? [], machineName);
 
@@ -62,6 +68,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     allowedHost,
     machineName,
     ...(options.publicUrl !== undefined ? { publicUrl: options.publicUrl } : {}),
+  });
+  registerAiReviewRoutes(app, {
+    reviews: createAiReviewRepository(ctx),
+    settings: createSettingsRepository(ctx),
+    ai: options.ai,
   });
 
   if (options.staticDir !== undefined && existsSync(options.staticDir)) {

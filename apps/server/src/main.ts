@@ -1,9 +1,16 @@
+import { newId } from '@km/core';
+import { createSettingsRepository } from '@km/engine';
+import { createOpenAiCompatible } from './ai/openAiCompatible.js';
+import { createAiReviewer } from './ai/reviewer.js';
 import { buildApp } from './app.js';
 import { isWildcardHost, leftoverAuthSettings, levelConfigPath, loadConfig } from './config.js';
 import { hasUnversionedGraph, seedFirstVersion } from './seed.js';
 import { openDatabase } from './db/database.js';
 import { loadLevelConfig } from './levelConfig.js';
+import { sha256 } from './hash.js';
 import { DEFAULT_ENV_FILE, loadEnvFile } from './envFile.js';
+import { createAiReviewRepository } from './repositories/aiReviewRepository.js';
+import { createHubRepository } from './repositories/hubRepository.js';
 import { watchParent } from './watchParent.js';
 
 // Optional settings live in the repo-root .env (gitignored); real env vars win over it.
@@ -12,6 +19,9 @@ const config = loadConfig(process.env);
 const levelPath = levelConfigPath(config);
 const level = loadLevelConfig(levelPath); // throws (stops startup) if the file is broken
 const db = openDatabase(config.KM_DB_PATH);
+// `npm run dev` shares .env with the real hub, and restarts at every save: it
+// must not review (and pay) a second time.
+const aiKey = process.argv.includes('--no-ai') ? undefined : config.KM_AI_API_KEY;
 const app = await buildApp({
   db,
   staticDir: config.KM_STATIC_DIR,
@@ -24,7 +34,29 @@ const app = await buildApp({
   levelConfig: level.config,
   publicUrl: config.KM_PUBLIC_URL,
   hub: { keepVersions: config.KM_HUB_KEEP_VERSIONS },
+  ai: aiKey === undefined ? undefined : { hour: config.KM_AI_REVIEW_HOUR },
 });
+const ctx = { db, now: Date.now, newId };
+const reviewer =
+  aiKey === undefined
+    ? null
+    : createAiReviewer({
+        db,
+        hub: createHubRepository(ctx),
+        reviews: createAiReviewRepository(ctx),
+        settings: createSettingsRepository(ctx),
+        // Another kind of AI service: another AiProvider here (ai/provider.ts).
+        provider: createOpenAiCompatible({
+          baseUrl: config.KM_AI_BASE_URL,
+          apiKey: aiKey,
+          model: config.KM_AI_MODEL,
+        }),
+        service: sha256(JSON.stringify([config.KM_AI_BASE_URL, config.KM_AI_MODEL, aiKey])),
+        levelConfig: level.config,
+        hour: config.KM_AI_REVIEW_HOUR,
+        language: config.KM_AI_LANGUAGE,
+        log: app.log,
+      });
 if (envFile) app.log.info({ path: envFile }, 'Loaded .env');
 const leftovers = leftoverAuthSettings(process.env);
 if (leftovers.length > 0) {
@@ -58,6 +90,7 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   app.log.info({ signal }, 'Shutting down');
+  await reviewer?.stop();
   await app.close();
   db.close();
 }
@@ -69,3 +102,10 @@ if (config.KM_PARENT_PID !== undefined) {
 
 await app.listen({ host: config.KM_HOST, port: config.KM_PORT });
 app.log.info({ db: config.KM_DB_PATH }, 'Knowledge Manager ready');
+if (reviewer) {
+  reviewer.start();
+  app.log.info(
+    { model: config.KM_AI_MODEL, at: config.KM_AI_BASE_URL, hour: config.KM_AI_REVIEW_HOUR },
+    'AI reviews are on: a few notes a day are sent to this service',
+  );
+}

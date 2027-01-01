@@ -244,6 +244,20 @@ deeply you have dug into each note. The icon shows how many cards are due.
 Review progress is part of your data, so it travels with push and pull. The phone app
 only views, so it has no review tab.
 
+### AI review
+
+If the hub has a key for an AI service (DeepSeek by default), the hub also has an AI
+review up to three notes a day: the one you last worked on, one in a field stuck at a
+bottleneck, and one at random. The AI gets the note's text and tags, its links with the start of
+the notes they lead to, and its 5 Whys, and comments on what is right, wrong or missing.
+It only reviews: it changes nothing and there is no chat.
+
+The reviews show on the Review tab and on the note's own page, where older ones stay.
+Notes with neither text nor 5 Whys are skipped, and a note that hasn't changed isn't
+reviewed again for 30 days. The hub reads the newest version you pushed, so push to have
+new work reviewed. The reviews stay on the hub, outside your graph, so they never cause
+changes to push.
+
 ## Learning statistics
 
 On their own tab (the bar chart icon, `Alt+4`; on a phone-sized screen, from the Fields

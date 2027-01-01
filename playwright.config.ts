@@ -41,6 +41,8 @@ export default defineConfig({
       // Always the default level table (the specs assert its numbers), never a
       // level-config.json that happens to sit on this machine.
       KM_LEVEL_CONFIG: 'e2e-uses-default-level-config.json',
+      // Never this machine's own key (.env): no test may send notes to an AI.
+      KM_AI_API_KEY: '',
       KM_LOG_LEVEL: 'warn',
       // Windows doesn't kill this server when Playwright dies (e.g. the UI-mode
       // window is closed); it would then hold the port and break the next run.

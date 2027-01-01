@@ -65,6 +65,17 @@ steps 1, 3, 7, 14, 30, 60, 120 days; progress synced; desktop only (not on the p
 Each card also has a shortcut (dig: "Start 5 Whys" navigates with router state
 `{openWhys: true}`, `features/whys/openWhys.ts`, and `WhysPanel` opens the dialog; link:
 "Link them…" opens `RelationDialog`). **No auto-Done**: a shortcut never answers the card.
+AI reviews (`@km/core` aiReview.ts, hub `apps/server/src/ai/`, `GET /api/hub/ai-reviews`, device `GET
+/ai-reviews`, `features/aiReview/`), the user's design: **the hub** runs it daily from `KM_AI_REVIEW_HOUR`
+on the newest pushed version, up to 3 notes, one each way: last worked on, in a stuck field, random;
+**review only** (no chat, no changes to the graph), shown on the Review tab and the note's page (not on
+the phone). Kept in the hub's own table `ai_reviews`, never in a version: a hub that wrote to the graph
+would leave every device behind daily. Another AI must stay easy to swap: `AiProvider`
+(`ai/provider.ts`), one OpenAI-compatible implementation set by `KM_AI_*`; send no provider-specific
+options. The key lives only in the hub's `.env`; tests and e2e must never use it (`KM_AI_API_KEY: ''`
+in playwright.config.ts). `npm run dev` runs with `--no-ai`. Each request is written
+down before it is sent (`MAX_CALLS` a day, restarts included): keep it so, every one costs money. A note
+isn't sent again unchanged for 30 days (`fingerprint`).
 Wikilinks (`@km/core` wikilinks.ts, engine `wikilinkRepository`, `POST
 /nodes/:id/wikilinks`), the user's design: `[[Title]]` / `[[Title|text]]` are text links
 only, **no edges**; unknown titles stay plain text; mentions of other titles (any case,

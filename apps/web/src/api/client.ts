@@ -1,6 +1,7 @@
 import type {
   RestoreInput,
   ApiErrorBody,
+  DeviceAiReviews,
   CreateEdgeInput,
   CreateNodeInput,
   CreateTagInput,
@@ -152,6 +153,8 @@ export const api = {
     today: () => request<ReviewToday>('GET', '/review'),
     answer: (input: ReviewAnswerInput) => request<undefined>('POST', '/review/answer', input),
   },
+  /** What the hub's AI said about the notes (or one of them). */
+  aiReviews: (nodeId?: string) => request<DeviceAiReviews>('GET', `/ai-reviews${qs({ nodeId })}`),
   /** This device's sync with a hub (the hub itself is another server). */
   sync: {
     status: () => request<SyncStatus>('GET', '/sync/status'),

@@ -65,6 +65,9 @@ export const keys = {
   sync: ['sync'] as const,
   /** Under 'sync': a push or pull refreshes it too. */
   hubVersions: ['sync', 'versions'] as const,
+  /** They come from the hub: asked for again after connecting to one. */
+  allAiReviews: ['sync', 'aiReviews'] as const,
+  aiReviews: (nodeId?: string) => ['sync', 'aiReviews', nodeId ?? null] as const,
   whys: (nodeId: string) => ['whys', nodeId] as const,
 };
 
@@ -161,6 +164,7 @@ export function useSyncConnect() {
     mutationFn: (input: SyncConnectInput) => api.sync.connect(input),
     onSuccess: async (status) => {
       qc.setQueryData(keys.sync, status);
+      void qc.invalidateQueries({ queryKey: keys.allAiReviews });
       // Connecting saves the hub's level table.
       await qc.invalidateQueries({ queryKey: keys.exp });
     },
@@ -293,6 +297,16 @@ export const useReview = (enabled: boolean) =>
     enabled,
     // Today's cards change at midnight, even with the window left open.
     refetchInterval: 5 * 60_000,
+  });
+
+/** The AI's reviews kept on the hub: every note's, or one note's. They come once a day. */
+export const useAiReviews = (nodeId?: string) =>
+  useQuery({
+    queryKey: keys.aiReviews(nodeId),
+    queryFn: () => api.aiReviews(nodeId),
+    staleTime: 5 * 60_000,
+    refetchInterval: 10 * 60_000,
+    retry: false,
   });
 
 /** Fetched on every visit: saves that leave EXP alone still count as touching a field. */

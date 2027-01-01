@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAnswerReview, useCreateEdge, useReview } from '../../api/queries';
 import { useI18n } from '../../i18n/context';
+import { AiReviewSection } from '../aiReview/AiReviewSection';
 import { RelationDialog } from '../graph/RelationDialog';
 import { useReadOnly } from '../readOnly';
 import type { NodePageState } from '../whys/openWhys';
@@ -96,6 +97,8 @@ export function ReviewPage() {
         {t('review.heading')}
       </h2>
       <p className="muted">{t('review.help')}</p>
+      {/* Folded to a few lines: above the cards, or it would go unseen. */}
+      <AiReviewSection />
       {review.data && cards.length + answered > 0 && (
         <p className="review-progress">
           {t('review.progress', { done: answered, total: answered + cards.length })}

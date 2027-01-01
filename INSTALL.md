@@ -14,6 +14,7 @@ network.
 - [Option 2: from source](#option-2-from-source)
 - [Reaching the hub over Tailscale](#reaching-the-hub-over-tailscale)
 - [Configuration](#configuration)
+- [AI reviews](#ai-reviews)
 - [Fields and levels table](#fields-and-levels-table)
 - [The hub](#the-hub)
 - [Android app](#android-app)
@@ -139,6 +140,41 @@ file.
 | `KM_HUB_KEEP_VERSIONS` | `100`                              | How many versions the hub keeps; older ones are dropped                                                                                                                          |
 | `KM_LEVEL_CONFIG`      | `level-config.json` next to the DB | The fields and levels table                                                                                                                                                      |
 | `KM_LOG_LEVEL`         | `info`                             | Server log level                                                                                                                                                                 |
+
+## AI reviews
+
+The hub can have an AI review up to three notes a day (see the
+[README](README.md#ai-review)). It is off until it has a key. To turn it on, make an API
+key at your AI service (for DeepSeek: https://platform.deepseek.com, which needs some
+credit), put it in `.env` at the repository root (gitignored, never commit it) and start
+the hub again (`docker compose up -d`, or restart `npm start`):
+
+```sh
+KM_AI_API_KEY=your-key
+```
+
+**The notes picked are sent to that service**: their title, tags, text, links and 5 Whys,
+and the title and first 500 characters of each note they link to. Nothing else is, and
+nothing without a key. `npm run dev` never does it, so it can share the `.env`; run only
+one real hub with the key, as each one makes its own reviews.
+
+| Variable            | Default                    | Purpose                                                                           |
+| ------------------- | -------------------------- | --------------------------------------------------------------------------------- |
+| `KM_AI_API_KEY`     | _(empty: off)_             | The key                                                                           |
+| `KM_AI_BASE_URL`    | `https://api.deepseek.com` | The service's address, up to and without `/chat/completions`                      |
+| `KM_AI_MODEL`       | `deepseek-flash`           | The model's name at that service                                                  |
+| `KM_AI_REVIEW_HOUR` | `6`                        | The hour (0-23) it starts from; a hub that was off then catches up later that day |
+| `KM_AI_LANGUAGE`    | `Vietnamese`               | What the reviews are written in                                                   |
+| `KM_TIME_ZONE`      | `Asia/Ho_Chi_Minh`         | Docker only: the time zone of that hour                                           |
+
+To change to another service, change the address, the model and the key: any service with
+an OpenAI-compatible chat completions API works (OpenAI `https://api.openai.com/v1`,
+OpenRouter `https://openrouter.ai/api/v1`, a local Ollama `http://localhost:11434/v1` with
+any text as the key; from Docker, a service on the host itself is
+`http://host.docker.internal:11434/v1`, which on Linux also needs an `extra_hosts` line in
+`compose.yaml`). When a review fails, the Review tab says why, and the hub tries again an
+hour later, or as soon as it starts with other AI settings. It sends at most 8 requests a
+day, failed ones included (changing the address, model or key starts the count again).
 
 ## Fields and levels table
 
@@ -284,6 +320,8 @@ pushed are not in it. The version history and `level-config.json` don't go along
   must also come from the hub's own address (when a proxy has hidden that address:
   loopback, this machine's own `*.ts.net` name or `KM_PUBLIC_URL`).
 - Read-only is enforced on the phone itself: the hub can't tell devices apart.
+- With an AI key set, the hub sends up to three notes a day to that service (see
+  [AI reviews](#ai-reviews)). The key stays on the hub; no device ever gets it.
 - Each device's copy is as safe as that device: anyone using its browser profile can
   open it, and so can anyone with a file it was saved to.
 

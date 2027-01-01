@@ -1,4 +1,5 @@
 import {
+  aiReviewQuerySchema,
   createEdgeInputSchema,
   createNodeInputSchema,
   createTagInputSchema,
@@ -245,6 +246,9 @@ export function createLocalApi({ repos, sync, readOnly }: LocalApiOptions) {
     repos.review.answer(reviewAnswerInputSchema.parse(body));
     return undefined;
   });
+
+  // The AI's reviews of notes, made and kept on the hub.
+  add('GET', '/ai-reviews', ({ query }) => sync.aiReviews(aiReviewQuerySchema.parse(query).nodeId));
 
   // Sync with the hub
   add('GET', '/sync/status', () => sync.status());

@@ -1,7 +1,9 @@
 import {
+  aiReviewListSchema,
   SNAPSHOT_FORMAT,
   snapshotSchema,
   type ApiErrorReason,
+  type DeviceAiReviews,
   type HubVersion,
   type HubVersionInfo,
   type HubVersionList,
@@ -48,6 +50,13 @@ const PROBE_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'HUB_INCOMPATIBLE',
   'HUB_DENIED',
   'HUB_FUNNEL',
+  'HUB_ERROR',
+]);
+
+/** The hub is off or unwell (a proxy may answer for it): what was last fetched will do. */
+const OUT_OF_REACH: ReadonlySet<ApiErrorReason | undefined> = new Set([
+  'HUB_UNREACHABLE',
+  'HUB_NOT_ENABLED',
   'HUB_ERROR',
 ]);
 
@@ -219,8 +228,11 @@ export function createSyncService({
 
   async function connect(input: SyncConnectInput): Promise<SyncStatus> {
     const { config } = await check(input.hubUrl);
+    const old = repos.sync.get();
+    // Kept reviews are the old hub's: not to be shown as this one's.
+    if (!old || !sameAddress(old.hubUrl, input.hubUrl)) repos.settings.set('aiReviews', 'null');
     // Another address keeps what was last synced (see syncRepository.setHubUrl).
-    if (repos.sync.get()) repos.sync.setHubUrl(input.hubUrl, input.deviceName);
+    if (old) repos.sync.setHubUrl(input.hubUrl, input.deviceName);
     else repos.sync.connect(input.hubUrl, input.deviceName);
     repos.settings.set('levelConfig', JSON.stringify(config.levelConfig));
     return status();
@@ -386,6 +398,32 @@ export function createSyncService({
     return statusOf(requireLink(), false, latest.head, null);
   }
 
+  /**
+   * The hub's AI reviews (of one note, or all). The list of all is kept on the
+   * device, so the newest ones can be read while the hub is out of reach.
+   */
+  async function aiReviews(nodeId?: string): Promise<DeviceAiReviews> {
+    const link = repos.sync.get();
+    if (!link) return null;
+    const key = 'aiReviews';
+    const kept = repos.settings.get(key);
+    try {
+      const list = await client(link).aiReviews(nodeId);
+      if (list === null) return null;
+      if (nodeId === undefined) {
+        const text = JSON.stringify(list);
+        if (text !== kept) repos.settings.set(key, text);
+      }
+      return { ...list, stale: false };
+    } catch (error) {
+      if (!(error instanceof AppError) || !OUT_OF_REACH.has(error.reason)) throw error;
+      const last = aiReviewListSchema.safeParse(kept === undefined ? null : JSON.parse(kept));
+      if (!last.success) return null;
+      const reviews = last.data.reviews.filter((r) => nodeId === undefined || r.nodeId === nodeId);
+      return { ...last.data, reviews, stale: true };
+    }
+  }
+
   /** The hub's kept versions, newest first. */
   async function versions(): Promise<HubVersionList> {
     return { versions: await client(requireLink()).versions() };
@@ -418,6 +456,7 @@ export function createSyncService({
 
   return {
     status,
+    aiReviews,
     probe,
     connect,
     push,

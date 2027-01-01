@@ -23,6 +23,7 @@ export async function createTestApp(
   options: {
     levelConfig?: LevelConfig;
     hub?: AppOptions['hub'];
+    ai?: AppOptions['ai'];
     allowedHosts?: AppOptions['allowedHosts'];
     publicUrl?: string;
     staticDir?: string;

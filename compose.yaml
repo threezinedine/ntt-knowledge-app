@@ -23,6 +23,14 @@ services:
       KM_PUBLIC_URL: ${KM_PUBLIC_URL:-}
       KM_LOG_LEVEL: ${KM_LOG_LEVEL:-info}
       KM_HUB_KEEP_VERSIONS: ${KM_HUB_KEEP_VERSIONS:-100}
+      # AI reviews: off without a key; empty = the server's default (INSTALL.md).
+      KM_AI_API_KEY: ${KM_AI_API_KEY:-}
+      KM_AI_BASE_URL: ${KM_AI_BASE_URL:-}
+      KM_AI_MODEL: ${KM_AI_MODEL:-}
+      KM_AI_REVIEW_HOUR: ${KM_AI_REVIEW_HOUR:-}
+      KM_AI_LANGUAGE: ${KM_AI_LANGUAGE:-}
+      # A container's clock is UTC otherwise; the review hour goes by this.
+      TZ: ${KM_TIME_ZONE:-Asia/Ho_Chi_Minh}
     logging: # Docker keeps logs for ever by default
       driver: json-file
       options:

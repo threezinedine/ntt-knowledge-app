@@ -15,6 +15,7 @@ import { NodeView } from './NodeView';
 import { useReadOnly } from '../readOnly';
 import { WhysPanel } from '../whys/WhysPanel';
 import { LinkCheckPanel } from '../linkCheck/LinkCheckPanel';
+import { AiReviewPanel } from '../aiReview/AiReviewPanel';
 import { LocalGraphPanel } from '../graph/LocalGraphPanel';
 
 export function NodePage() {
@@ -42,6 +43,7 @@ export function NodePage() {
         <LocalGraphPanel nodeId={node.data.id} />
         <WhysPanel node={node.data} />
         <LinkCheckPanel nodeId={node.data.id} />
+        <AiReviewPanel nodeId={node.data.id} />
         <PropsEditor node={node.data} />
         <DeleteNodeButton nodeId={node.data.id} title={displayTitle(node.data)} />
       </aside>

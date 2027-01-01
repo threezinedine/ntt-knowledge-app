@@ -29,6 +29,36 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ KM_PUBLIC_URL: 'not a url' })).toThrow();
   });
 
+  it('AI settings: an empty one (as compose.yaml passes it) means the default', () => {
+    const empty = {
+      KM_AI_API_KEY: '',
+      KM_AI_BASE_URL: '',
+      KM_AI_MODEL: ' ',
+      KM_AI_REVIEW_HOUR: '',
+      KM_AI_LANGUAGE: '',
+    };
+    for (const env of [{}, empty]) {
+      expect(loadConfig(env)).toMatchObject({
+        KM_AI_BASE_URL: 'https://api.deepseek.com',
+        KM_AI_MODEL: 'deepseek-flash',
+        KM_AI_REVIEW_HOUR: 6,
+        KM_AI_LANGUAGE: 'Vietnamese',
+      });
+      expect(loadConfig(env).KM_AI_API_KEY).toBeUndefined();
+    }
+    expect(loadConfig({ KM_AI_REVIEW_HOUR: '0' }).KM_AI_REVIEW_HOUR).toBe(0);
+    expect(() => loadConfig({ KM_AI_REVIEW_HOUR: '24' })).toThrow();
+    // A broken key stops the start, without showing it.
+    let message = '';
+    try {
+      loadConfig({ KM_AI_API_KEY: 'sk-sec\nret' });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toContain('KM_AI_API_KEY must be one line');
+    expect(message).not.toContain('sec');
+  });
+
   it('knows wildcard bind addresses', () => {
     expect(isWildcardHost('0.0.0.0')).toBe(true);
     expect(isWildcardHost('::')).toBe(true);

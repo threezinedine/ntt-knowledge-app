@@ -1,6 +1,8 @@
 import {
+  aiReviewListSchema,
   HUB_APP,
   SNAPSHOT_FORMAT,
+  type AiReviewList,
   type ApiErrorBody,
   type ApiErrorReason,
   type HubConfig,
@@ -79,6 +81,28 @@ export class HubClient {
       throw hubError('HUB_NOT_ENABLED', 'The hub sent no version list');
     }
     return answer.versions;
+  }
+
+  /** The AI's reviews of every note, or of one; null from a hub too old to have any. */
+  async aiReviews(nodeId?: string): Promise<AiReviewList | null> {
+    const query = nodeId === undefined ? '' : `?nodeId=${nodeId}`;
+    let answer: unknown;
+    try {
+      answer = await this.call<unknown>(
+        'GET',
+        `/api/hub/ai-reviews${query}`,
+        undefined,
+        HEAD_TIMEOUT_MS,
+      );
+    } catch (error) {
+      // Only a 404 is an old hub; a proxy answers for a stopped one with a 5xx.
+      const details = error instanceof AppError ? error.details : undefined;
+      if ((details as { status?: number } | undefined)?.status === 404) return null;
+      throw error;
+    }
+    const list = aiReviewListSchema.safeParse(answer);
+    if (!list.success) throw hubError('HUB_INCOMPATIBLE', 'The hub sent unreadable reviews');
+    return list.data;
   }
 
   /** Raw: one kept version's snapshot, checked by the caller (against the list's hash). */
@@ -162,7 +186,12 @@ export class HubClient {
     }
     // A missing route: not a Knowledge Manager hub (or an older one).
     if (status === 404 || body === undefined) {
-      return hubError('HUB_NOT_ENABLED', `No hub at ${this.baseUrl} (HTTP ${String(status)})`);
+      return hubError(
+        'HUB_NOT_ENABLED',
+        `No hub at ${this.baseUrl} (HTTP ${String(status)})`,
+        undefined,
+        { status },
+      );
     }
     // A hub's own error body on a server failure: it is a hub, with trouble.
     if (status >= 500) {

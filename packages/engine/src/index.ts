@@ -7,6 +7,7 @@ export * from './repositories/index.js';
 export * from './repositories/context.js';
 export * from './repositories/snapshotRepository.js';
 export * from './repositories/syncRepository.js';
+export * from './repositories/settingsRepository.js';
 export { backfillContentWords } from './repositories/expRepository.js';
 export { storedWhysSchema } from './repositories/whyRepository.js';
 export * from './sync/hubClient.js';

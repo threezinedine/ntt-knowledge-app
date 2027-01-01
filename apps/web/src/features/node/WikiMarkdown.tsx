@@ -20,8 +20,14 @@ const components: Components = {
     ),
 };
 
-/** A node's markdown with its [[wikilinks]] as links to the nodes they name. */
-export function WikiMarkdown({ children }: { children: string }) {
+const NO_IMAGES = ['img'];
+
+/**
+ * A node's markdown with its [[wikilinks]] as links to the nodes they name.
+ * `images: false` for text the user didn't write: an image is a request to
+ * whatever address the text names.
+ */
+export function WikiMarkdown({ children, images = true }: { children: string; images?: boolean }) {
   const nodes = useGraph().data?.nodes;
   const plugins = useMemo(() => {
     const byId = new Map((nodes ?? []).map((n) => [n.id, n]));
@@ -35,7 +41,11 @@ export function WikiMarkdown({ children }: { children: string }) {
   }, [nodes]);
   // react-markdown does not render raw HTML by default, so this is XSS-safe.
   return (
-    <Markdown remarkPlugins={plugins} components={components}>
+    <Markdown
+      remarkPlugins={plugins}
+      components={components}
+      disallowedElements={images ? null : NO_IMAGES}
+    >
       {children}
     </Markdown>
   );

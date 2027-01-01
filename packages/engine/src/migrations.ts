@@ -299,4 +299,22 @@ export const migrations: readonly string[] = [
   DROP TABLE IF EXISTS sessions;
   DROP TABLE IF EXISTS hub_devices;
   `,
+
+  /* 15: the AI's reviews of notes (see @km/core aiReview.ts). Only used on the
+        hub, like hub_versions; never part of a snapshot. node_id is no foreign
+        key: the notes live in the versions, not in the hub's own tables. */ `
+  CREATE TABLE ai_reviews (
+    id           TEXT PRIMARY KEY,
+    node_id      TEXT NOT NULL,
+    node_title   TEXT NOT NULL,
+    pick         TEXT NOT NULL CHECK (pick IN ('recent', 'stuck', 'random')),
+    text         TEXT NOT NULL,
+    model        TEXT NOT NULL,
+    version      INTEGER NOT NULL,
+    fingerprint  TEXT NOT NULL,
+    created_at   INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX ai_reviews_by_node ON ai_reviews (node_id, created_at);
+  CREATE INDEX ai_reviews_by_time ON ai_reviews (created_at);
+  `,
 ];

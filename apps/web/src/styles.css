@@ -1992,6 +1992,35 @@ kbd {
 .review-page > h2:focus {
   outline: none;
 }
+/* What the AI said about a note: folded to its heading. */
+.ai-reviews {
+  margin: 16px 0 20px;
+}
+.ai-review {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+.ai-review > summary {
+  cursor: pointer;
+  border-radius: var(--r-md);
+}
+.ai-review-title {
+  margin-right: 8px;
+  font-weight: 600;
+}
+.ai-review-meta {
+  font-size: 12px;
+}
+.ai-review-text {
+  overflow-wrap: anywhere;
+}
+.ai-review-text :is(h1, h2, h3) {
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
 /* Due cards on the Review tab's icon. */
 .activity-badge {
   position: absolute;
