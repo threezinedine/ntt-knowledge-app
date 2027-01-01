@@ -132,6 +132,7 @@ describe('the daily AI review', () => {
 
     const cache = asked.find((p) => p.user.startsWith('# Note: Cache'));
     expect(cache?.system).toContain('Write in Vietnamese');
+    expect(cache?.system).toContain('everyday words');
     expect(cache?.user).toContain('Keeps lines close.');
     expect(cache?.user).toContain('- Cache -[FASTER_THAN]-> RAM\n  (about RAM: Main memory.)');
     expect(cache?.user).toContain(

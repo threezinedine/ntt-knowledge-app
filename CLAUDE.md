@@ -74,7 +74,8 @@ would leave every device behind daily. Another AI must stay easy to swap: `AiPro
 (`ai/provider.ts`), one OpenAI-compatible implementation set by `KM_AI_*`; send no provider-specific
 options. The key lives only in the hub's `.env`; tests and e2e must never use it (`KM_AI_API_KEY: ''`
 in playwright.config.ts). `npm run dev` runs with `--no-ai`. Each request is written
-down before it is sent (`MAX_CALLS` a day, restarts included): keep it so, every one costs money. A note
+down before it is sent (`MAX_CALLS` a day, restarts included): keep it so, every one costs money. Reviews use plain everyday words, technical terms only where needed
+(the user's wish; theirs are in English: `KM_AI_LANGUAGE=English` in the hub's `.env`). A note
 isn't sent again unchanged for 30 days (`fingerprint`).
 Wikilinks (`@km/core` wikilinks.ts, engine `wikilinkRepository`, `POST
 /nodes/:id/wikilinks`), the user's design: `[[Title]]` / `[[Title|text]]` are text links
